@@ -20,8 +20,13 @@ const MAX_DETOUR_FACTOR = 1.45;
 const MIN_FROM_ENDPOINT_KM = 12;
 /* Two routes sharing this much of their length are the same road. */
 const SAME_ROAD_SHARE = 0.80;
-/* How much slower than the fastest a corridor may be and still be shown. */
-const MAX_TIME_FACTOR = 1.8;
+/* How much slower than the fastest a corridor may be and still be a
+   choice rather than a different trip. An absolute figure, not a share:
+   a share that suits a two-hour drive lets absurd ways through on a
+   six-hour one — Sofia–Kavarna was offering a detour past the Turkish
+   border at +143 minutes. Three quarters of an hour is about the most
+   anyone trades for a nicer road. */
+const MAX_EXTRA_SECONDS = 75 * 60;
 /* Keep the work bounded: the routing service is a shared courtesy. */
 const MAX_CANDIDATES = 12;
 /* The first few picks are the towns closest to the straight line — the
@@ -172,12 +177,10 @@ export async function findCorridors({ from, to, through = null, departure = new 
 
   measured.sort((a, b) => a.seconds - b.seconds);
 
-  /* A way that takes nearly twice as long is not a choice, it is a
-     different trip; it only crowds the list. A corridor the driver
-     asked for by name is kept whatever it costs. */
+  /* A corridor the driver asked for by name is kept whatever it costs. */
   const fastestSeconds = measured[0].seconds;
   const worthShowing = measured.filter(
-    (m) => m.pinned || m.seconds <= fastestSeconds * MAX_TIME_FACTOR
+    (m) => m.pinned || m.seconds <= fastestSeconds + MAX_EXTRA_SECONDS
   );
 
   const kept = worthShowing.filter((m) => m.pinned);

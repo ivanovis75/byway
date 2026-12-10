@@ -464,9 +464,11 @@ async function run(){
     if(!key()) await new Promise(r=>setTimeout(r,280));
   }
   found.sort((a,b)=>a.dur-b.dur);
-  /* Nearly twice as long is a different trip, not a choice — it only
-     crowds the list. A corridor asked for by name is always kept. */
-  const slowest=found[0].dur*1.8;
+  /* Процентно ограничение, което върши работа за двучасов път, пуска
+     безсмислици на шестчасов, затова е абсолютно: три четвърти час е
+     горе-долу най-многото, което някой би дал за по-хубав път.
+     Коридор, поискан по име, винаги се пази. */
+  const slowest=found[0].dur+75*60;
   const worth=found.filter(r=>r.pin||r.dur<=slowest);
   for(const r of worth.filter(x=>x.pin)) ROUTES.push(r);
   for(const r of worth.filter(x=>!x.pin)){
