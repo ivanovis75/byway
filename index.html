@@ -350,7 +350,9 @@ function wireSearch(inputId, suggId, onPick, onClear){
     sug.innerHTML=items.map((it,i)=>
       `<li data-i="${i}"><b>${it.name}</b>${it.hint?`<span>${it.hint}</span>`:""}</li>`).join("");
     [...sug.children].forEach((li,i)=>li.onclick=()=>{
-      inp.value=items[i].name; sug.innerHTML=""; onPick(items[i]);
+      const raw=inp.value;            /* what the person actually typed */
+      inp.value=items[i].name; sug.innerHTML="";
+      onPick(Object.assign({typed:raw}, items[i]));
     });
   };
   inp.addEventListener("input",()=>{
@@ -462,11 +464,19 @@ async function run(){
 }
 
 const fmt=s=>{const m=Math.round(s/60);return Math.floor(m/60)+":"+String(m%60).padStart(2,"0");};
+/* OpenStreetMap has almost no house numbers in Bulgaria, so a typed address
+   lands on the street. Google knows the numbers — when the text holds one,
+   hand Google the words instead of a point and let it find the door. */
+function destParam(){
+  const t=(DEST.typed||"").trim();
+  if(/\d/.test(t)) return encodeURIComponent(t);
+  return DEST.ll[0].toFixed(5)+","+DEST.ll[1].toFixed(5);
+}
 function gmaps(r){
   const wp=r.via.map(v=>v.ll[0].toFixed(5)+","+v.ll[1].toFixed(5)).join("|");
   return "https://www.google.com/maps/dir/?api=1&travelmode=driving"
     +"&origin="+START[0].toFixed(5)+","+START[1].toFixed(5)
-    +"&destination="+DEST.ll[0].toFixed(5)+","+DEST.ll[1].toFixed(5)
+    +"&destination="+destParam()
     +(wp?"&waypoints="+encodeURIComponent(wp):"");
 }
 function render(){
@@ -495,6 +505,7 @@ function render(){
       </div>
       ${mix?`<div class="facts">${mix}</div>`:""}
       <a class="drive" href="${gmaps(r)}" target="_blank" rel="noopener">Карай по този</a>
+      ${/\d/.test((DEST.typed||"")) ? `<p style="margin:8px 0 0;font-size:12.5px;color:var(--muted)">Google ще търси „${DEST.typed}“ с номера — картата тук знае само улицата.</p>` : ""}
     </div>`;
   }).join("");
   [...document.querySelectorAll(".res")].forEach(el=>el.addEventListener("click",ev=>{
