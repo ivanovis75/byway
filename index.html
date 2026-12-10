@@ -412,16 +412,37 @@ function remember(d){
 }
 
 /* ---------- corridors ---------- */
+/* The first few are the towns nearest the straight line — the variations
+   anyone expects. The rest are chosen for being far from each other,
+   because that is where the genuinely different ways hide. Picking only
+   the nearest, as this did at first, buried them: on София–Каварна the
+   southern way over the Айтоски проход came 52nd, though it lengthens
+   the trip by 6%. */
+const MAX_CANDIDATES=12, CLOSE_PICKS=3;
+
 function candidates(A,B,km){
   const base=hav(A,B),out=[];
   for(const [n,P] of Object.entries(TOWNS)){
     const da=hav(A,P),db=hav(P,B);
     if(da<12||db<12) continue;
     if((da+db)/base>1.45) continue;
-    if((da+db-base)/2>km) continue;
-    out.push({name:n,ll:P});
+    const off=(da+db-base)/2;
+    if(off>km) continue;
+    out.push({name:n,ll:P,off});
   }
-  return out;
+  if(out.length<=MAX_CANDIDATES) return out;
+
+  out.sort((a,b)=>a.off-b.off);
+  const picked=out.slice(0,CLOSE_PICKS), rest=out.slice(CLOSE_PICKS);
+  while(picked.length<MAX_CANDIDATES && rest.length){
+    let bi=0,bd=-1;
+    rest.forEach((c,i)=>{
+      const near=Math.min(...picked.map(p=>hav(p.ll,c.ll)));
+      if(near>bd){bd=near;bi=i;}
+    });
+    picked.push(rest.splice(bi,1)[0]);
+  }
+  return picked;
 }
 async function run(){
   if(!START||!DEST) return;
@@ -443,8 +464,12 @@ async function run(){
     if(!key()) await new Promise(r=>setTimeout(r,280));
   }
   found.sort((a,b)=>a.dur-b.dur);
-  for(const r of found.filter(x=>x.pin)) ROUTES.push(r);
-  for(const r of found.filter(x=>!x.pin)){
+  /* Nearly twice as long is a different trip, not a choice — it only
+     crowds the list. A corridor asked for by name is always kept. */
+  const slowest=found[0].dur*1.8;
+  const worth=found.filter(r=>r.pin||r.dur<=slowest);
+  for(const r of worth.filter(x=>x.pin)) ROUTES.push(r);
+  for(const r of worth.filter(x=>!x.pin)){
     if(ROUTES.some(k=>overlap(r.geom,k.geom)>0.80)) continue; ROUTES.push(r); }
   ROUTES.sort((a,b)=>a.dur-b.dur);
   const dep=new Date($("depart").value||Date.now());

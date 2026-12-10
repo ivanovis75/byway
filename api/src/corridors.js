@@ -20,8 +20,17 @@ const MAX_DETOUR_FACTOR = 1.45;
 const MIN_FROM_ENDPOINT_KM = 12;
 /* Two routes sharing this much of their length are the same road. */
 const SAME_ROAD_SHARE = 0.80;
+/* How much slower than the fastest a corridor may be and still be shown. */
+const MAX_TIME_FACTOR = 1.8;
 /* Keep the work bounded: the routing service is a shared courtesy. */
-const MAX_CANDIDATES = 10;
+const MAX_CANDIDATES = 12;
+/* The first few picks are the towns closest to the straight line — the
+   near-identical variations people expect to see. The rest are chosen
+   for distance from each other, because that is where the genuinely
+   different ways hide. Sorting purely by closeness, as this did at
+   first, buried them: on Sofia–Kavarna the southern corridor over the
+   Aytos pass came 52nd, though it lengthens the trip by only 6%. */
+const CLOSE_PICKS = 3;
 
 /** Towns that could plausibly anchor a corridor between two points. */
 function candidateTowns(from, to, searchWidthKm) {
@@ -38,11 +47,27 @@ function candidateTowns(from, to, searchWidthKm) {
     if (offLine > searchWidthKm) continue;
     candidates.push({ name, point, offLine });
   }
+  if (candidates.length <= MAX_CANDIDATES) return candidates;
 
-  /* Prefer the ones nearest the straight line: they are the realistic
-     alternatives rather than wide sweeps nobody would drive. */
   candidates.sort((a, b) => a.offLine - b.offLine);
-  return candidates.slice(0, MAX_CANDIDATES);
+  const picked = candidates.slice(0, CLOSE_PICKS);
+  const rest = candidates.slice(CLOSE_PICKS);
+
+  while (picked.length < MAX_CANDIDATES && rest.length) {
+    let bestIndex = 0;
+    let bestDistance = -1;
+    rest.forEach((candidate, index) => {
+      const nearestPicked = Math.min(
+        ...picked.map((p) => distanceKm(p.point, candidate.point))
+      );
+      if (nearestPicked > bestDistance) {
+        bestDistance = nearestPicked;
+        bestIndex = index;
+      }
+    });
+    picked.push(rest.splice(bestIndex, 1)[0]);
+  }
+  return picked;
 }
 
 /* A town counts as "passed" when the line comes this close. */
@@ -146,8 +171,17 @@ export async function findCorridors({ from, to, through = null, departure = new 
   }
 
   measured.sort((a, b) => a.seconds - b.seconds);
-  const kept = measured.filter((m) => m.pinned);
-  for (const candidate of measured) {
+
+  /* A way that takes nearly twice as long is not a choice, it is a
+     different trip; it only crowds the list. A corridor the driver
+     asked for by name is kept whatever it costs. */
+  const fastestSeconds = measured[0].seconds;
+  const worthShowing = measured.filter(
+    (m) => m.pinned || m.seconds <= fastestSeconds * MAX_TIME_FACTOR
+  );
+
+  const kept = worthShowing.filter((m) => m.pinned);
+  for (const candidate of worthShowing) {
     if (candidate.pinned) continue;
     if (kept.some((k) => overlap(candidate.points, k.points) > SAME_ROAD_SHARE)) continue;
     kept.push(candidate);
