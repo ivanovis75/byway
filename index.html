@@ -58,7 +58,10 @@
   .sugg{list-style:none;margin:6px 0 0;padding:0;border:1px solid var(--line);border-radius:10px;
         overflow:hidden;background:var(--bg)}
   .sugg:empty{display:none}
-  .sugg li{padding:11px 14px;cursor:pointer;border-bottom:1px solid var(--line);font-size:15px}
+  .sugg li{padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--line);font-size:15px;
+           display:flex;flex-direction:column;gap:2px}
+  .sugg li b{font-weight:600}
+  .sugg li span{font-size:12.5px;color:var(--muted)}
   .sugg li:last-child{border-bottom:0}
   .recent{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
   .recent button{background:var(--bg);border:1px solid var(--line);color:var(--ink);
@@ -329,11 +332,19 @@ function pickStart(){
 function check(){ $("go").disabled = !(START && DEST); }
 
 /* ---------- place search, used by both fields ---------- */
+const TYPE_BG={city:"град",town:"град",village:"село",hamlet:"махала",suburb:"квартал",
+  neighbourhood:"квартал",isolated_dwelling:"колиби",locality:"местност"};
+/* whole provinces and municipalities share a town's name but sit at its centre
+   of area, which can be 30 km away in a different village — never offer them */
+const SKIP_TYPES=new Set(["state","state_district","county","country","region",
+  "province","municipality","postcode","political"]);
+
 function wireSearch(inputId, suggId, onPick, onClear){
   let timer=null;
   const inp=$(inputId), sug=$(suggId);
   const show=items=>{
-    sug.innerHTML=items.map((it,i)=>`<li data-i="${i}">${it.name}</li>`).join("");
+    sug.innerHTML=items.map((it,i)=>
+      `<li data-i="${i}"><b>${it.name}</b>${it.hint?`<span>${it.hint}</span>`:""}</li>`).join("");
     [...sug.children].forEach((li,i)=>li.onclick=()=>{
       inp.value=items[i].name; sug.innerHTML=""; onPick(items[i]);
     });
@@ -344,16 +355,25 @@ function wireSearch(inputId, suggId, onPick, onClear){
     clearTimeout(timer);
     if(q.length<2){ sug.innerHTML=""; return; }
     const local=Object.keys(TOWNS).filter(t=>t.toLowerCase().includes(q.toLowerCase()))
-      .slice(0,5).map(t=>({name:t,ll:TOWNS[t]}));
+      .slice(0,5).map(t=>({name:t,ll:TOWNS[t],hint:""}));
     show(local);
     timer=setTimeout(async()=>{
       try{
         const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=bg&limit=6&q=${encodeURIComponent(q)}`);
         if(!r.ok) return;
-        const far=(await r.json()).map(x=>({name:x.display_name.split(",").slice(0,2).join(",").trim(),
-                                            ll:[+x.lat,+x.lon]}));
-        const seen=new Set(local.map(l=>l.name));
-        const all=local.concat(far.filter(f=>!seen.has(f.name))).slice(0,8);
+        const far=(await r.json())
+          .filter(x=>!SKIP_TYPES.has(x.addresstype))
+          .map(x=>{
+            const parts=x.display_name.split(",").map(s=>s.trim());
+            const nm=x.name||parts[0];
+            const hint=[TYPE_BG[x.addresstype]||TYPE_BG[x.type]||"",
+                        ...parts.slice(1).filter(p=>p&&p!=="България"&&p!==nm)]
+                       .filter(Boolean).slice(0,2).join(" · ");
+            return {name:nm, ll:[+x.lat,+x.lon], hint};
+          });
+        const all=local.concat(
+          far.filter(f=>!local.some(l=>l.name===f.name && hav(l.ll,f.ll)<5))
+        ).slice(0,8);
         if(!all.length) sug.innerHTML='<li style="color:var(--muted)">Нищо не намерих за това име</li>';
         else show(all);
       }catch(e){
