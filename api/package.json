@@ -1,0 +1,11 @@
+{
+  "name": "byway-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server that lets an assistant compare driving corridors in Bulgaria",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  }
+}

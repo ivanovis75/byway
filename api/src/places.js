@@ -1,0 +1,148 @@
+/**
+ * Turning what a person typed into a point on the map.
+ */
+
+import { TOWNS } from "./towns.js";
+import { distanceKm } from "./geo.js";
+
+const GEOCODE_TIMEOUT_MS = 10000;
+
+/* Nominatim asks every caller to identify itself; anonymous traffic from
+   data centres gets refused. */
+const USER_AGENT = "byway/1.0 (route corridor comparison for Bulgaria)";
+
+/* A whole province carries the same name as its capital but sits at the
+   centre of its area — "Разград" the province resolves 15 km from
+   "Разград" the town, in a different village. Offering those as
+   destinations sends people to the wrong place. */
+const ADMINISTRATIVE_TYPES = new Set([
+  "state", "state_district", "county", "country",
+  "region", "province", "municipality", "postcode", "political",
+]);
+
+const TYPE_LABELS = {
+  city: "град", town: "град", village: "село", hamlet: "махала",
+  suburb: "квартал", neighbourhood: "квартал", isolated_dwelling: "колиби",
+  locality: "местност", residential: "улица", living_street: "улица",
+  pedestrian: "улица", unclassified: "улица", road: "улица",
+  tertiary: "път", secondary: "път", primary: "път", trunk: "път",
+  motorway: "магистрала", river: "река", reservoir: "язовир",
+  water: "водоем", peak: "връх", monastery: "манастир",
+};
+
+/* Bulgarian addresses are written with abbreviations that the geocoder
+   cannot parse: "ул. Васил Левски, Разград" returns nothing at all,
+   while the same text without "ул." finds the street immediately. */
+const ABBREVIATIONS = /(^|[\s,])(бул|ул|пл|кв|жк)\.?\s*/gi;
+const SINGLE_LETTER_ABBREVIATIONS = /(^|[\s,])(с|гр|м|х)\.\s*/gi;
+
+export function cleanQuery(text) {
+  return text
+    .replace(ABBREVIATIONS, "$1")
+    .replace(SINGLE_LETTER_ABBREVIATIONS, "$1")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function matchingTowns(query) {
+  const needle = query.toLowerCase();
+  return Object.entries(TOWNS)
+    .filter(([name]) => name.toLowerCase().includes(needle))
+    .map(([name, point]) => ({ name, point, kind: "град", source: "списък" }));
+}
+
+async function searchNominatim(query) {
+  const url =
+    "https://nominatim.openstreetmap.org/search" +
+    `?format=jsonv2&countrycodes=bg&limit=8&q=${encodeURIComponent(query)}`;
+  const response = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT, "Accept-Language": "bg" },
+    signal: AbortSignal.timeout(GEOCODE_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`Nominatim ${response.status}`);
+  const rows = await response.json();
+
+  return rows
+    .filter((row) => !ADMINISTRATIVE_TYPES.has(row.addresstype))
+    .map((row) => {
+      const parts = row.display_name.split(",").map((s) => s.trim());
+      const name = row.name || parts[0];
+      return {
+        name,
+        point: [Number(row.lat), Number(row.lon)],
+        kind: TYPE_LABELS[row.addresstype] || TYPE_LABELS[row.type] || "",
+        where: parts.slice(1).filter((p) => p && p !== "България" && p !== name)[0] || "",
+        source: "Nominatim",
+      };
+    });
+}
+
+/* Photon runs on the same OpenStreetMap data behind a different service.
+   It is here because Nominatim refuses some data-centre traffic outright,
+   and a tool that cannot find a village is useless. */
+async function searchPhoton(query) {
+  const url =
+    "https://photon.komoot.io/api/" +
+    `?q=${encodeURIComponent(query)}&limit=8&lang=default&bbox=22.3,41.2,28.7,44.2`;
+  const response = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT },
+    signal: AbortSignal.timeout(GEOCODE_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`Photon ${response.status}`);
+  const body = await response.json();
+
+  return (body.features || [])
+    .filter((f) => f.properties?.countrycode === "BG")
+    .filter((f) => !ADMINISTRATIVE_TYPES.has(f.properties.osm_value))
+    .map((f) => ({
+      name: f.properties.name,
+      point: [f.geometry.coordinates[1], f.geometry.coordinates[0]],
+      kind: TYPE_LABELS[f.properties.osm_value] || "",
+      where: f.properties.city || f.properties.county || "",
+      source: "Photon",
+    }));
+}
+
+/** One street arrives as several segments; keep the first of each. */
+const SAME_PLACE_KM = 2;
+const SAME_AS_TOWN_KM = 5;
+
+function dedupe(fromList, against) {
+  const kept = [];
+  for (const place of fromList) {
+    const duplicate =
+      kept.some((k) => k.name === place.name && distanceKm(k.point, place.point) < SAME_PLACE_KM) ||
+      against.some((k) => k.name === place.name && distanceKm(k.point, place.point) < SAME_AS_TOWN_KM);
+    if (!duplicate) kept.push(place);
+  }
+  return kept;
+}
+
+/**
+ * Candidate places for a typed query, best first.
+ * Known towns come first because they are what people usually mean.
+ * Throws only when every source failed, so the caller can say so.
+ */
+export async function findPlaces(query) {
+  const cleaned = cleanQuery(query);
+  const local = matchingTowns(cleaned);
+
+  const failures = [];
+  for (const search of [searchNominatim, searchPhoton]) {
+    try {
+      const remote = await search(cleaned);
+      return local.concat(dedupe(remote, local)).slice(0, 8);
+    } catch (error) {
+      failures.push(error.message);
+    }
+  }
+
+  if (local.length) return local;
+  throw new Error(`търсачките на места не отговориха (${failures.join("; ")})`);
+}
+
+/** The single best match, or null when nothing fits. */
+export async function findPlace(query) {
+  const places = await findPlaces(query);
+  return places[0] || null;
+}

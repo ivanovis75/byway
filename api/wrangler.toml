@@ -1,0 +1,6 @@
+name = "byway-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# No KV, no database, no secrets: every request is answered from the
+# routing and geocoding services and nothing is stored.
