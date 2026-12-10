@@ -248,6 +248,45 @@ async function ors(pts,key){
 const key=()=>($("orskey").value||"").trim();
 const route=pts=>key()?ors(pts,key()):osrm(pts);
 
+/* ---------- name a route by the towns it actually passes ---------- */
+function hitsOf(geom){
+  const pts=resample(geom,1.0);
+  const cum=[0];
+  for(let i=1;i<pts.length;i++) cum.push(cum[i-1]+hav(pts[i-1],pts[i]));
+  const total=cum[cum.length-1]||1;
+  const out=[];
+  for(const [name,P] of Object.entries(TOWNS)){
+    let best=1e9,bi=0;
+    for(let i=0;i<pts.length;i++){const d=hav(P,pts[i]); if(d<best){best=d;bi=i;}}
+    if(best<9){ const pos=cum[bi]/total; if(pos>0.06&&pos<0.94) out.push({name,pos}); }
+  }
+  out.sort((a,b)=>a.pos-b.pos);
+  return out;
+}
+/* common stretches say nothing about the choice, so they are dropped */
+function labelFrom(hits, forced, common){
+  let h=hits.filter(x=>!common.has(x.name));
+  if(!h.length) h=hits;
+  let keep=[];
+  for(const x of h){ if(!keep.length || x.pos-keep[keep.length-1].pos>0.17) keep.push(x); }
+  for(const f of forced) if(!keep.some(k=>k.name===f)){
+    const g=h.find(x=>x.name===f);
+    if(g){ keep.push(g); keep.sort((a,b)=>a.pos-b.pos); }
+  }
+  if(keep.length>3){
+    let trio=[keep[0],keep[Math.floor(keep.length/2)],keep[keep.length-1]];
+    for(const f of forced) if(!trio.some(k=>k.name===f)){
+      const g=keep.find(x=>x.name===f); if(g) trio[1]=g;
+    }
+    keep=trio.sort((a,b)=>a.pos-b.pos);
+  }
+  const names=keep.map(k=>k.name);
+  if(!names.length) return "направо";
+  return "през "+(names.length>1
+    ? names.slice(0,-1).join(", ")+" и "+names[names.length-1]
+    : names[0]);
+}
+
 /* ---------- state ---------- */
 let START=null, STARTNAME="моето местоположение", DEST=null, ROUTES=[], SEL=0, map=null, layers=[];
 
@@ -349,8 +388,16 @@ async function run(){
   found.sort((a,b)=>a.dur-b.dur);
   for(const r of found){ if(ROUTES.some(k=>overlap(r.geom,k.geom)>0.80)) continue; ROUTES.push(r); }
   const dep=new Date($("depart").value||Date.now());
+  ROUTES.forEach(r=>{ r.hits=hitsOf(r.geom); });
+  let common=new Set(ROUTES.length?ROUTES[0].hits.map(h=>h.name):[]);
+  ROUTES.slice(1).forEach(r=>{ const s=new Set(r.hits.map(h=>h.name));
+    common=new Set([...common].filter(n=>s.has(n))); });
   ROUTES.forEach((r,i)=>{ r.color=COLORS[i%COLORS.length];
+    r.label=labelFrom(r.hits, r.via.map(v=>v.name), common);
     const g=glare(r,dep); r.glare=g.pct; r.curv=curviness(r.geom); });
+  const seen={};
+  ROUTES.forEach(r=>{ seen[r.label]=(seen[r.label]||0)+1;
+    if(seen[r.label]>1) r.label+=" — вариант "+seen[r.label]; });
   remember(DEST);
   $("status").textContent=`${ROUTES.length} различни пътя до ${DEST.name}.`;
   render(); drawMap(); $("go").disabled=false;
