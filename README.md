@@ -17,17 +17,18 @@
 
 ## Използване
 
-Отвори `index.html`. Работи без регистрация и без ключ.
+Отвори [страницата](https://ivanovis75.github.io/byway/). Работи без регистрация и без ключ.
 
-За колоните с характера на пътя: безплатен ключ от [openrouteservice.org](https://openrouteservice.org/dev/) се въвежда в „Настройки“. Ключът остава само в браузъра.
+Сметките не се правят в браузъра. Страницата пита сървъра (папка `api`), а той връща готовите коридори.
 
 ## Ограничения
 
-Времената са **без трафик**. Стават за сравнение между коридорите, не са прогноза за час на пристигане.
+Времената са с трафик за часа на тръгване, когато сървърът има ключ за Google Routes API; иначе са по фиксирани скорости за вид път. Под резултатите пише кое от двете е.
 
 Координатите на градовете са приблизителни центрове — междинната точка се прилепва към най-близкия път.
 
 ## Източници на данни
 
-Маршрути: [OSRM](https://project-osrm.org/) demo сървър или [OpenRouteService](https://openrouteservice.org/).
+Маршрути: [Google Routes API](https://developers.google.com/maps/documentation/routes), при липса на ключ [OSRM](https://project-osrm.org/) demo сървър.
+Имена на места: [Nominatim](https://nominatim.org/), при отказ [Photon](https://photon.komoot.io/).
 Карти: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
