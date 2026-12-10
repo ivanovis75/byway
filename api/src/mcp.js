@@ -37,7 +37,7 @@ function negotiateVersion(requested) {
  * Handle one JSON-RPC message.
  * Returns the reply, or null for a notification, which gets no reply.
  */
-export async function handleMessage(message) {
+export async function handleMessage(message, context = {}) {
   const { id, method, params } = message || {};
 
   /* Notifications carry no id and expect nothing back. */
@@ -67,7 +67,7 @@ export async function handleMessage(message) {
     case "tools/call": {
       const name = params?.name;
       try {
-        const { text, data } = await callTool(name, params?.arguments);
+        const { text, data } = await callTool(name, params?.arguments, context);
         return result(id, {
           content: [{ type: "text", text }],
           structuredContent: data,
@@ -89,16 +89,16 @@ export async function handleMessage(message) {
 }
 
 /** Handle a whole request body, which older clients may send as a batch. */
-export async function handleBody(body) {
+export async function handleBody(body, context = {}) {
   if (Array.isArray(body)) {
     const replies = [];
     for (const message of body) {
-      const reply = await handleMessage(message);
+      const reply = await handleMessage(message, context);
       if (reply) replies.push(reply);
     }
     return replies.length ? replies : null;
   }
-  return handleMessage(body);
+  return handleMessage(body, context);
 }
 
 export { JSONRPC_INTERNAL_ERROR, failure };

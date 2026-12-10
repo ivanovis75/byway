@@ -4,6 +4,7 @@
  */
 
 import { handleBody, failure, JSONRPC_INTERNAL_ERROR } from "./mcp.js";
+import { corridorsForPage } from "./tools.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -30,8 +31,11 @@ function json(payload, status = 200) {
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}) {
     const { pathname } = new URL(request.url);
+    /* The Google key lives only here, in the Worker's environment, so it
+       never reaches a browser where anyone could read it. */
+    const context = { googleKey: env.GOOGLE_MAPS_KEY || null };
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -43,7 +47,7 @@ export default {
       });
     }
 
-    if (request.method !== "POST" || !["/", "/mcp"].includes(pathname)) {
+    if (request.method !== "POST" || !["/", "/mcp", "/corridors"].includes(pathname)) {
       return new Response("Not found", { status: 404, headers: CORS_HEADERS });
     }
 
@@ -54,8 +58,18 @@ export default {
       return json(failure(null, -32700, "тялото не е валиден JSON"), 400);
     }
 
+    /* The page speaks plain JSON rather than the assistant protocol, but
+       runs the same corridor logic — one place to change, not two. */
+    if (pathname === "/corridors") {
+      try {
+        return json(await corridorsForPage(body, context));
+      } catch (error) {
+        return json({ error: error.message }, 400);
+      }
+    }
+
     try {
-      const reply = await handleBody(body);
+      const reply = await handleBody(body, context);
       /* A batch of notifications produces nothing to send back. */
       if (reply === null) return new Response(null, { status: 202, headers: CORS_HEADERS });
       return json(reply);

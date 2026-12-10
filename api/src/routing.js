@@ -1,15 +1,23 @@
 /**
  * Road routing.
  *
- * The public OSRM demo server is a courtesy service with no key and no
- * guarantees. It is fine for one person planning a trip and will start
- * refusing under real load — if this tool ever gets users, the fix is a
- * routing server of our own, not a workaround here.
+ * Two sources, chosen by whether a Google key is configured:
+ *
+ * - Google Routes, when `GOOGLE_MAPS_KEY` is set. Its times account for
+ *   traffic at the hour of departure and, the reason this exists, they are
+ *   the same times the driver sees after tapping through to Google Maps.
+ *   With OSRM alone the corridors came back in a different order than the
+ *   map then showed, which makes the comparison worse than useless.
+ *
+ * - OSRM's public demo server otherwise, so the tool works with no key.
+ *   Its times come from fixed speeds per road class: fine for telling
+ *   corridors apart, not for promising an arrival.
  */
 
 import { spreadDuration } from "./sun.js";
 
 const OSRM_BASE = "https://router.project-osrm.org";
+const GOOGLE_ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
 const ROUTE_TIMEOUT_MS = 20000;
 
 /* OSRM refuses a request that does not say who is making it: the same
@@ -19,9 +27,18 @@ const USER_AGENT = "byway/1.0 (route corridor comparison for Bulgaria)";
 
 /**
  * Route through the given [lat, lon] points in order.
- * Returns { points, segmentSeconds, km, seconds }.
+ * `options.googleKey` picks the source; `options.departure` is a Date used
+ * for traffic and ignored by OSRM.
+ * Returns { points, segmentSeconds, km, seconds, source }.
  */
-export async function route(waypoints) {
+export async function route(waypoints, options = {}) {
+  if (options.googleKey) {
+    return routeWithGoogle(waypoints, options.googleKey, options.departure);
+  }
+  return routeWithOsrm(waypoints);
+}
+
+async function routeWithOsrm(waypoints) {
   const coords = waypoints
     .map(([lat, lon]) => `${lon.toFixed(5)},${lat.toFixed(5)}`)
     .join(";");
@@ -33,9 +50,8 @@ export async function route(waypoints) {
     headers: { "User-Agent": USER_AGENT },
     signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS),
   });
-  if (!response.ok) {
-    throw new Error(`маршрутизаторът отговори с ${response.status}`);
-  }
+  if (!response.ok) throw new Error(`маршрутизаторът отговори с ${response.status}`);
+
   const body = await response.json();
   if (body.code !== "Ok" || !body.routes?.length) {
     throw new Error(`маршрутизаторът не намери път (${body.code || "без код"})`);
@@ -45,8 +61,8 @@ export async function route(waypoints) {
   const points = found.geometry.coordinates.map(([lon, lat]) => [lat, lon]);
 
   /* OSRM reports a duration per node pair, but only when annotations
-     survive the whole response; when the lengths disagree, fall back to
-     spreading the total rather than silently misaligning the timings. */
+     survive the whole response; when the lengths disagree, spread the
+     total rather than silently misaligning the timings. */
   let segmentSeconds = [];
   for (const leg of found.legs) {
     segmentSeconds = segmentSeconds.concat(leg.annotation?.duration || []);
@@ -60,5 +76,101 @@ export async function route(waypoints) {
     segmentSeconds,
     km: found.distance / 1000,
     seconds: found.duration,
+    source: "OSRM, без трафик",
   };
+}
+
+const asWaypoint = ([lat, lon]) => ({
+  location: { latLng: { latitude: lat, longitude: lon } },
+});
+
+/* Google rejects a departure in the past, and a trip planned for this
+   morning still deserves an answer. */
+const FUTURE_MARGIN_MS = 60000;
+
+async function routeWithGoogle(waypoints, key, departure) {
+  const body = {
+    origin: asWaypoint(waypoints[0]),
+    destination: asWaypoint(waypoints[waypoints.length - 1]),
+    travelMode: "DRIVE",
+    polylineQuality: "HIGH_QUALITY",
+  };
+  if (waypoints.length > 2) {
+    body.intermediates = waypoints.slice(1, -1).map(asWaypoint);
+  }
+
+  const leavingAt = departure instanceof Date ? departure : new Date();
+  if (leavingAt.getTime() > Date.now() + FUTURE_MARGIN_MS) {
+    body.routingPreference = "TRAFFIC_AWARE_OPTIMAL";
+    body.departureTime = leavingAt.toISOString();
+  } else {
+    body.routingPreference = "TRAFFIC_AWARE";
+  }
+
+  const response = await fetch(GOOGLE_ROUTES_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": key,
+      "X-Goog-FieldMask":
+        "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline",
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Google отговори с ${response.status}: ${detail.slice(0, 160)}`);
+  }
+
+  const data = await response.json();
+  if (!data.routes?.length) throw new Error("Google не намери път");
+
+  const found = data.routes[0];
+  const points = decodePolyline(found.polyline.encodedPolyline);
+  const seconds = Number(String(found.duration).replace("s", ""));
+
+  return {
+    points,
+    /* Google reports one duration for the whole route; the sun needs a
+       time at each point, and spreading by length is close enough for
+       something that moves a degree every four minutes. */
+    segmentSeconds: spreadDuration(points, seconds),
+    km: found.distanceMeters / 1000,
+    seconds,
+    source: body.departureTime ? "Google, с трафик за часа на тръгване" : "Google",
+  };
+}
+
+/** Google's encoded polyline format into [lat, lon] pairs. */
+function decodePolyline(encoded) {
+  const points = [];
+  let index = 0;
+  let lat = 0;
+  let lon = 0;
+
+  while (index < encoded.length) {
+    let result = 0;
+    let shift = 0;
+    let byte;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+
+    result = 0;
+    shift = 0;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    lon += result & 1 ? ~(result >> 1) : result >> 1;
+
+    points.push([lat / 1e5, lon / 1e5]);
+  }
+  return points;
 }

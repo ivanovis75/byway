@@ -29,6 +29,28 @@ function parseDeparture(text) {
   return parsed;
 }
 
+/**
+ * A place may arrive as words to look up, or as a point the caller already
+ * resolved (the page knows where the phone is; there is nothing to search).
+ */
+async function resolve(value, label) {
+  if (value && typeof value === "object" && Number.isFinite(value.lat)) {
+    return {
+      name: value.name || label,
+      point: [value.lat, value.lon],
+      kind: value.kind || "",
+      where: value.where || "",
+      query: value.query || "",
+    };
+  }
+  const text = String(value || "").trim();
+  if (!text) throw new Error(`липсва ${label}`);
+  const found = await findPlace(text);
+  if (!found) throw new Error(`не намерих „${text}“`);
+  found.query = text;
+  return found;
+}
+
 function describePlace(place) {
   const detail = [place.kind, place.where].filter(Boolean).join(" · ");
   return detail ? `${place.name} (${detail})` : place.name;
@@ -104,40 +126,44 @@ export const TOOLS = [
   },
 ];
 
+/** Resolve the places, then compare the ways between them. */
+async function plan({ from, to, through, departure }, context = {}) {
+  const origin = await resolve(from, "откъде");
+  const destination = await resolve(to, "накъде");
+  const waypoint = through ? await resolve(through, "през") : null;
+
+  const corridors = await findCorridors({
+    from: origin,
+    to: destination,
+    through: waypoint,
+    departure: parseDeparture(departure),
+    googleKey: context.googleKey || null,
+  });
+  return { from: origin, to: destination, through: waypoint, corridors };
+}
+
 const HANDLERS = {
-  async find_corridors({ from, to, through, departure }) {
-    const origin = await findPlace(from);
-    if (!origin) throw new Error(`не намерих „${from}“`);
-    const destination = await findPlace(to);
-    if (!destination) throw new Error(`не намерих „${to}“`);
-    destination.query = to; /* keep the words for Google, house number and all */
+  async find_corridors(args, context = {}) {
+    const { from: origin, to: destination, through: waypoint, corridors } =
+      await plan(args, context);
 
-    let waypoint = null;
-    if (through) {
-      waypoint = await findPlace(through);
-      if (!waypoint) throw new Error(`не намерих „${through}“`);
-    }
-
-    const when = parseDeparture(departure);
-    const corridors = await findCorridors({
-      from: origin,
-      to: destination,
-      through: waypoint,
-      departure: when,
-    });
+    /* The lines are for drawing a map; an assistant needs only the
+       figures, and the geometry would be thousands of numbers. */
+    const withoutGeometry = corridors.map(({ points, ...rest }) => rest);
 
     const heading =
       `От ${describePlace(origin)} до ${describePlace(destination)}` +
       (waypoint ? `, през ${describePlace(waypoint)}` : "") +
       ` — ${corridors.length} различни пътя:`;
+    const note = corridors[0]?.source ? `\n\nВремената са от: ${corridors[0].source}.` : "";
 
     return {
-      text: `${heading}\n\n${corridorTable(corridors)}`,
-      data: { from: origin, to: destination, through: waypoint, corridors },
+      text: `${heading}\n\n${corridorTable(corridors)}${note}`,
+      data: { from: origin, to: destination, through: waypoint, corridors: withoutGeometry },
     };
   },
 
-  async find_place({ query }) {
+  async find_place({ query }, _context = {}) {
     const places = await findPlaces(query);
     if (!places.length) return { text: `Не намерих „${query}“.`, data: { places: [] } };
     const lines = places.map(
@@ -148,8 +174,13 @@ const HANDLERS = {
 };
 
 /** Run a tool by name. Errors come back as text, not as a crash. */
-export async function callTool(name, args) {
+export async function callTool(name, args, context = {}) {
   const handler = HANDLERS[name];
   if (!handler) throw new Error(`няма такъв инструмент: ${name}`);
-  return handler(args || {});
+  return handler(args || {}, context);
+}
+
+/* The page draws a map, so it keeps the lines. */
+export async function corridorsForPage(args, context = {}) {
+  return plan(args, context);
 }

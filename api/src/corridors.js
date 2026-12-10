@@ -153,7 +153,7 @@ function nameCorridor(passed, shared, mustInclude) {
  * `through` is a place the driver insists on; its corridor is always kept,
  * even when it resembles another, because it was asked for by name.
  */
-export async function findCorridors({ from, to, through = null, departure = new Date(), searchWidthKm = DEFAULT_SEARCH_WIDTH_KM }) {
+export async function findCorridors({ from, to, through = null, departure = new Date(), searchWidthKm = DEFAULT_SEARCH_WIDTH_KM, googleKey = null }) {
   const jobs = [{ via: [], pinned: false }];
   if (through) jobs.push({ via: [through], pinned: true });
   for (const town of candidateTowns(from.point, to.point, searchWidthKm)) {
@@ -165,7 +165,7 @@ export async function findCorridors({ from, to, through = null, departure = new 
   for (const job of jobs) {
     const waypoints = [from.point, ...job.via.map((v) => v.point), to.point];
     try {
-      const found = await route(waypoints);
+      const found = await route(waypoints, { googleKey, departure });
       measured.push({ ...found, via: job.via, pinned: job.pinned });
     } catch (error) {
       failures.push(`${job.via.map((v) => v.name).join(", ") || "директно"}: ${error.message}`);
@@ -212,6 +212,8 @@ export async function findCorridors({ from, to, through = null, departure = new 
     sunInEyesPercent: Math.round(glarePercent(corridor.points, corridor.segmentSeconds, departure)),
     via: corridor.via.map((v) => v.name),
     googleMapsUrl: googleMapsLink(from, to, corridor.via),
+    source: corridor.source,
+    points: corridor.points,
   }));
 }
 
