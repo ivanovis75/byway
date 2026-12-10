@@ -12,6 +12,11 @@ import { spreadDuration } from "./sun.js";
 const OSRM_BASE = "https://router.project-osrm.org";
 const ROUTE_TIMEOUT_MS = 20000;
 
+/* OSRM refuses a request that does not say who is making it: the same
+   call returns 403 without a User-Agent and 200 with one. Cloudflare
+   Workers send none by default, so it has to be set here. */
+const USER_AGENT = "byway/1.0 (route corridor comparison for Bulgaria)";
+
 /**
  * Route through the given [lat, lon] points in order.
  * Returns { points, segmentSeconds, km, seconds }.
@@ -24,7 +29,10 @@ export async function route(waypoints) {
     `${OSRM_BASE}/route/v1/driving/${coords}` +
     `?overview=full&geometries=geojson&annotations=duration`;
 
-  const response = await fetch(url, { signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS) });
+  const response = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT },
+    signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS),
+  });
   if (!response.ok) {
     throw new Error(`маршрутизаторът отговори с ${response.status}`);
   }
