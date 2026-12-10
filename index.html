@@ -325,7 +325,19 @@ function check(){ $("go").disabled = !(START && DEST); }
 
 /* ---------- place search, used by both fields ---------- */
 const TYPE_BG={city:"град",town:"град",village:"село",hamlet:"махала",suburb:"квартал",
-  neighbourhood:"квартал",isolated_dwelling:"колиби",locality:"местност"};
+  neighbourhood:"квартал",isolated_dwelling:"колиби",locality:"местност",
+  residential:"улица",living_street:"улица",pedestrian:"улица",unclassified:"улица",
+  road:"улица",tertiary:"път",secondary:"път",primary:"път",trunk:"път",
+  motorway:"магистрала",river:"река",reservoir:"язовир",water:"водоем",
+  peak:"връх",monastery:"манастир",attraction:"забележителност"};
+
+/* "ул." and the like make the place search return nothing at all,
+   so they come off before the query goes out */
+function cleanQuery(q){
+  return q.replace(/(^|[\s,])(бул|ул|пл|кв|жк)\.?\s*/gi,"$1")
+          .replace(/(^|[\s,])(с|гр|м|х)\.\s*/gi,"$1")
+          .replace(/\s{2,}/g," ").trim();
+}
 /* whole provinces and municipalities share a town's name but sit at its centre
    of area, which can be 30 km away in a different village — never offer them */
 const SKIP_TYPES=new Set(["state","state_district","county","country","region",
@@ -351,7 +363,7 @@ function wireSearch(inputId, suggId, onPick, onClear){
     show(local);
     timer=setTimeout(async()=>{
       try{
-        const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=bg&limit=6&q=${encodeURIComponent(q)}`);
+        const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=bg&limit=8&q=${encodeURIComponent(cleanQuery(q))}`);
         if(!r.ok) return;
         const far=(await r.json())
           .filter(x=>!SKIP_TYPES.has(x.addresstype))
@@ -363,9 +375,14 @@ function wireSearch(inputId, suggId, onPick, onClear){
                        .filter(Boolean).slice(0,2).join(" · ");
             return {name:nm, ll:[+x.lat,+x.lon], hint};
           });
-        const all=local.concat(
-          far.filter(f=>!local.some(l=>l.name===f.name && hav(l.ll,f.ll)<5))
-        ).slice(0,8);
+        /* one street arrives as several segments — keep the first of each */
+        const uniq=[];
+        for(const f of far){
+          if(uniq.some(u=>u.name===f.name && hav(u.ll,f.ll)<2)) continue;
+          if(local.some(l=>l.name===f.name && hav(l.ll,f.ll)<5)) continue;
+          uniq.push(f);
+        }
+        const all=local.concat(uniq).slice(0,8);
         if(!all.length) sug.innerHTML='<li style="color:var(--muted)">Нищо не намерих за това име</li>';
         else show(all);
       }catch(e){
