@@ -53,6 +53,9 @@
   .from button{background:none;border:0;color:var(--accent);padding:0;font-size:13px;cursor:pointer;text-decoration:underline}
   #dest{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:10px;
         background:var(--bg);color:var(--ink);font-size:17px}
+  .via{width:100%;margin-top:8px;padding:10px 14px;border:1px dashed var(--line);border-radius:10px;
+       background:transparent;color:var(--ink);font-size:15px}
+  .via:focus{border-style:solid}
   .sugg{list-style:none;margin:6px 0 0;padding:0;border:1px solid var(--line);border-radius:10px;
         overflow:hidden;background:var(--bg)}
   .sugg:empty{display:none}
@@ -70,6 +73,8 @@
   <div class="from" id="fromline">Тръгвам от <b>моето местоположение</b></div>
   <input id="dest" placeholder="Накъде?" autocomplete="off" enterkeyhint="search">
   <ul class="sugg" id="sugg"></ul>
+  <input id="via" class="via" placeholder="през… (по желание — село, язовир, каквото се сетиш)" autocomplete="off">
+  <ul class="sugg" id="viasugg"></ul>
   <div class="recent" id="recent"></div>
   <button class="go" id="go" disabled>Покажи пътищата</button>
 </div>
@@ -255,10 +260,11 @@ function hitsOf(geom){
   for(let i=1;i<pts.length;i++) cum.push(cum[i-1]+hav(pts[i-1],pts[i]));
   const total=cum[cum.length-1]||1;
   const out=[];
-  for(const [name,P] of Object.entries(TOWNS)){
+  for(const [name,P] of Object.entries(Object.assign({},TOWNS,EXTRA))){
     let best=1e9,bi=0;
     for(let i=0;i<pts.length;i++){const d=hav(P,pts[i]); if(d<best){best=d;bi=i;}}
-    if(best<9){ const pos=cum[bi]/total; if(pos>0.06&&pos<0.94) out.push({name,pos}); }
+    const near = EXTRA[name] ? 6 : 9;
+    if(best<near){ const pos=cum[bi]/total; if(pos>0.04&&pos<0.96) out.push({name,pos}); }
   }
   out.sort((a,b)=>a.pos-b.pos);
   return out;
@@ -288,7 +294,7 @@ function labelFrom(hits, forced, common){
 }
 
 /* ---------- state ---------- */
-let START=null, STARTNAME="моето местоположение", DEST=null, ROUTES=[], SEL=0, map=null, layers=[];
+let START=null, STARTNAME="моето местоположение", DEST=null, VIA=null, EXTRA={}, ROUTES=[], SEL=0, map=null, layers=[];
 
 function locate(){
   if(!navigator.geolocation){ startFallback("Браузърът не дава местоположение"); return; }
@@ -316,34 +322,43 @@ function pickStart(){
 }
 function check(){ $("go").disabled = !(START && DEST); }
 
-/* ---------- destination search ---------- */
-let searchTimer=null;
-$("dest").addEventListener("input",()=>{
-  DEST=null; check();
-  const q=$("dest").value.trim();
-  clearTimeout(searchTimer);
-  if(q.length<2){ $("sugg").innerHTML=""; return; }
-  const local=Object.keys(TOWNS).filter(t=>t.toLowerCase().includes(q.toLowerCase())).slice(0,5)
-    .map(t=>({name:t,ll:TOWNS[t]}));
-  show(local);
-  searchTimer=setTimeout(async()=>{
-    try{
-      const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=bg&limit=6&q=${encodeURIComponent(q)}`);
-      if(!r.ok) return;
-      const far=(await r.json()).map(x=>({name:x.display_name.split(",").slice(0,2).join(",").trim(),
-                                          ll:[+x.lat,+x.lon]}));
-      const seen=new Set(local.map(l=>l.name));
-      show(local.concat(far.filter(f=>!seen.has(f.name))).slice(0,8));
-    }catch(e){}
-  },500);
-});
-function show(items){
-  $("sugg").innerHTML=items.map((it,i)=>`<li data-i="${i}">${it.name}</li>`).join("");
-  [...$("sugg").children].forEach((li,i)=>li.onclick=()=>{
-    DEST={name:items[i].name,ll:items[i].ll};
-    $("dest").value=items[i].name; $("sugg").innerHTML=""; check();
+/* ---------- place search, used by both fields ---------- */
+function wireSearch(inputId, suggId, onPick, onClear){
+  let timer=null;
+  const inp=$(inputId), sug=$(suggId);
+  const show=items=>{
+    sug.innerHTML=items.map((it,i)=>`<li data-i="${i}">${it.name}</li>`).join("");
+    [...sug.children].forEach((li,i)=>li.onclick=()=>{
+      inp.value=items[i].name; sug.innerHTML=""; onPick(items[i]);
+    });
+  };
+  inp.addEventListener("input",()=>{
+    onClear();
+    const q=inp.value.trim();
+    clearTimeout(timer);
+    if(q.length<2){ sug.innerHTML=""; return; }
+    const local=Object.keys(TOWNS).filter(t=>t.toLowerCase().includes(q.toLowerCase()))
+      .slice(0,5).map(t=>({name:t,ll:TOWNS[t]}));
+    show(local);
+    timer=setTimeout(async()=>{
+      try{
+        const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=bg&limit=6&q=${encodeURIComponent(q)}`);
+        if(!r.ok) return;
+        const far=(await r.json()).map(x=>({name:x.display_name.split(",").slice(0,2).join(",").trim(),
+                                            ll:[+x.lat,+x.lon]}));
+        const seen=new Set(local.map(l=>l.name));
+        const all=local.concat(far.filter(f=>!seen.has(f.name))).slice(0,8);
+        if(!all.length) sug.innerHTML='<li style="color:var(--muted)">Нищо не намерих за това име</li>';
+        else show(all);
+      }catch(e){
+        if(!local.length) sug.innerHTML='<li style="color:var(--muted)">Търсачката на места не отговаря — пробвай по-късно или напиши близък град</li>';
+      }
+    },500);
   });
 }
+wireSearch("dest","sugg",p=>{DEST=p;check();},()=>{DEST=null;check();});
+wireSearch("via","viasugg",p=>{VIA=p;EXTRA[p.name]=p.ll;},()=>{VIA=null;});
+
 function renderRecent(){
   const rec=store.get("recent",[]);
   $("recent").innerHTML=rec.map((r,i)=>`<button data-i="${i}">${r.name}</button>`).join("");
@@ -373,20 +388,25 @@ async function run(){
   $("go").disabled=true; $("results").innerHTML=""; ROUTES=[]; SEL=0;
   const km=Math.max(10,+$("spread").value||70);
   const vias=candidates(START,DEST.ll,km);
-  const jobs=[{label:"най-прекият",via:[]}].concat(vias.map(v=>({label:"през "+v.name,via:[v]})));
+  const jobs=[{label:"най-прекият",via:[],pin:false}]
+    .concat(VIA?[{label:"през "+VIA.name,via:[{name:VIA.name,ll:VIA.ll}],pin:true}]:[])
+    .concat(vias.map(v=>({label:"през "+v.name,via:[v],pin:false})));
   const found=[];
   for(let i=0;i<jobs.length;i++){
     $("status").textContent=`Смятам ${i+1} от ${jobs.length}…`;
     try{
       const r=await route([START].concat(jobs[i].via.map(v=>v.ll),[DEST.ll]));
-      r.label=jobs[i].label; r.via=jobs[i].via; found.push(r);
+      r.label=jobs[i].label; r.via=jobs[i].via; r.pin=jobs[i].pin; found.push(r);
     }catch(e){
       if(i===0){ $("status").textContent="Не стана: "+e.message; $("go").disabled=false; return; }
     }
     if(!key()) await new Promise(r=>setTimeout(r,280));
   }
   found.sort((a,b)=>a.dur-b.dur);
-  for(const r of found){ if(ROUTES.some(k=>overlap(r.geom,k.geom)>0.80)) continue; ROUTES.push(r); }
+  for(const r of found.filter(x=>x.pin)) ROUTES.push(r);
+  for(const r of found.filter(x=>!x.pin)){
+    if(ROUTES.some(k=>overlap(r.geom,k.geom)>0.80)) continue; ROUTES.push(r); }
+  ROUTES.sort((a,b)=>a.dur-b.dur);
   const dep=new Date($("depart").value||Date.now());
   ROUTES.forEach(r=>{ r.hits=hitsOf(r.geom); });
   let common=new Set(ROUTES.length?ROUTES[0].hits.map(h=>h.name):[]);
