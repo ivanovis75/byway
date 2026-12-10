@@ -132,19 +132,11 @@
       <input type="datetime-local" id="depart">
     </div>
     <div>
-      <label>Ключ за OpenRouteService — по желание, добавя вид на пътя и настилка</label>
-      <input id="orskey" placeholder="без ключ работи с OSRM" autocomplete="off">
-    </div>
-    <div>
-      <label>Колко настрани да търси пътища (км)</label>
-      <input id="spread" type="number" value="70" min="20" max="150">
-    </div>
-    <div>
       <label>Начална точка</label>
       <button class="go" style="padding:10px;font-size:15px" id="relocate">Намери ме пак</button>
     </div>
   </div>
-  <p class="note">Времената са без трафик. Стават за сравнение между пътищата, не са прогноза за час на пристигане — истинското време виждаш в Google Maps. „Слънце“ е процентът от карането със слънце ниско и горе-долу насреща.</p>
+  <p class="note" id="sourcenote">Сметките се правят на сървъра. „Слънце“ е процентът от карането със слънце ниско и горе-долу насреща.</p>
   <p class="note">За сигналите за полиция: отвори Waze веднъж преди да тръгнеш и го остави отзад — той предупреждава и без зададен маршрут. Включи му Background App Refresh.</p>
 </details>
 
@@ -152,168 +144,78 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
+/* The corridor maths lives on the server, so there is one place to change
+   it and the Google key never reaches a browser. The page finds places,
+   draws the map and hands the choice to Google Maps. */
+const API = "https://byway-api.ivanovis75.workers.dev/corridors";
+
 const TOWNS = {
-"София":[42.6977,23.3219],"Ботевград":[42.9100,23.7900],"Правец":[42.8833,23.9167],
-"Етрополе":[42.8350,24.0000],"Тетевен":[42.9170,24.2670],"Ябланица":[43.0330,24.1170],
-"Луковит":[43.2030,24.1670],"Плевен":[43.4170,24.6170],"Ловеч":[43.1330,24.7170],
-"Троян":[42.8850,24.7170],"Севлиево":[43.0260,25.1130],"Габрово":[42.8750,25.3340],
-"Велико Търново":[43.0760,25.6170],"Горна Оряховица":[43.1270,25.6970],
-"Полски Тръмбеш":[43.3670,25.6330],"Свищов":[43.6170,25.3500],"Павликени":[43.2330,25.3170],
-"Левски":[43.3670,25.1330],"Бяла":[43.4670,25.7330],"Русе":[43.8360,25.9660],
-"Две могили":[43.6000,25.8670],"Кубрат":[43.7960,26.5010],"Завет":[43.7670,26.6670],
-"Исперих":[43.7170,26.8330],"Разград":[43.5262,26.5250],"Търговище":[43.2490,26.5730],
-"Попово":[43.3500,26.2330],"Омуртаг":[43.1060,26.4190],"Шумен":[43.2706,26.9361],
-"Нови пазар":[43.3500,27.2000],"Каспичан":[43.3170,27.1670],"Каолиново":[43.6170,27.1000],
-"Дулово":[43.8170,27.1500],"Силистра":[44.1170,27.2610],"Тервел":[43.7500,27.4170],
-"Добрич":[43.5726,27.8273],"Ген. Тошево":[43.7000,28.0330],"Балчик":[43.4170,28.1670],
-"Каварна":[43.4333,28.3333],"Шабла":[43.5330,28.5330],"Варна":[43.2141,27.9147],
-"Девня":[43.2170,27.5670],"Провадия":[43.1830,27.4330],"Вел. Преслав":[43.1670,26.8170],
-"Смядово":[43.0670,26.9500],"Антоново":[43.1330,26.0830],"Стражица":[43.2330,25.9670],
-"Елена":[42.9330,25.8830],"Никопол":[43.7000,24.9000],"Белене":[43.6500,25.1170],
-"Червен бряг":[43.2670,24.1000],"Долни Дъбник":[43.4000,24.4330],"Бяла Слатина":[43.4670,23.9330],
-"Враца":[43.2103,23.5527],"Мездра":[43.1500,23.7000],"Роман":[43.1500,23.9170],
+"София":[42.6977,23.3219],"Ботевград":[42.9100,23.7900],"Етрополе":[42.8350,24.0000],
+"Тетевен":[42.9170,24.2670],"Ябланица":[43.0330,24.1170],"Луковит":[43.2030,24.1670],
+"Плевен":[43.4170,24.6170],"Ловеч":[43.1330,24.7170],"Троян":[42.8850,24.7170],
+"Севлиево":[43.0260,25.1130],"Габрово":[42.8750,25.3340],"Велико Търново":[43.0760,25.6170],
+"Горна Оряховица":[43.1270,25.6970],"Полски Тръмбеш":[43.3670,25.6330],"Свищов":[43.6170,25.3500],
+"Павликени":[43.2330,25.3170],"Левски":[43.3670,25.1330],"Бяла":[43.4670,25.7330],
+"Русе":[43.8360,25.9660],"Кубрат":[43.7960,26.5010],"Исперих":[43.7170,26.8330],
+"Разград":[43.5262,26.5250],"Търговище":[43.2490,26.5730],"Попово":[43.3500,26.2330],
+"Омуртаг":[43.1060,26.4190],"Шумен":[43.2706,26.9361],"Нови пазар":[43.3500,27.2000],
+"Каолиново":[43.6170,27.1000],"Дулово":[43.8170,27.1500],"Силистра":[44.1170,27.2610],
+"Тервел":[43.7500,27.4170],"Добрич":[43.5726,27.8273],"Ген. Тошево":[43.7000,28.0330],
+"Балчик":[43.4170,28.1670],"Каварна":[43.4333,28.3333],"Шабла":[43.5330,28.5330],
+"Варна":[43.2141,27.9147],"Девня":[43.2170,27.5670],"Провадия":[43.1830,27.4330],
+"Вел. Преслав":[43.1670,26.8170],"Смядово":[43.0670,26.9500],"Антоново":[43.1330,26.0830],
+"Стражица":[43.2330,25.9670],"Елена":[42.9330,25.8830],"Никопол":[43.7000,24.9000],
+"Белене":[43.6500,25.1170],"Червен бряг":[43.2670,24.1000],"Долни Дъбник":[43.4000,24.4330],
+"Бяла Слатина":[43.4670,23.9330],"Враца":[43.2103,23.5527],"Мездра":[43.1500,23.7000],
 "Оряхово":[43.7330,23.9670],"Бургас":[42.5040,27.4680],"Айтос":[42.7000,27.2500],
 "Карнобат":[42.6500,26.9830],"Сливен":[42.6860,26.3290],"Стара Загора":[42.4250,25.6350],
 "Казанлък":[42.6170,25.4000],"Ямбол":[42.4840,26.5030],"Обзор":[42.8170,27.8830],
 "Долни чифлик":[42.9830,27.7170],"Дряново":[42.9830,25.4830],"Трявна":[42.8670,25.5000],
 "Пловдив":[42.1354,24.7453],"Пазарджик":[42.1928,24.3336],"Асеновград":[42.0100,24.8700],
 "Смолян":[41.5770,24.7010],"Кърджали":[41.6500,25.3667],"Хасково":[41.9344,25.5556],
-"Димитровград":[42.0500,25.6000],"Чирпан":[42.2000,25.3330],"Ихтиман":[42.4330,23.8170],
-"Самоков":[42.3370,23.5550],"Благоевград":[42.0100,23.0900],"Банско":[41.8370,23.4880],
-"Кюстендил":[42.2833,22.6917],"Дупница":[42.2670,23.1170],"Петрич":[41.3950,23.2070],
-"Велинград":[42.0280,23.9910],"Девин":[41.7430,24.3980],"Златоград":[41.3800,25.0950],
-"Царево":[42.1700,27.8500],"Приморско":[42.2670,27.7500],"Созопол":[42.4170,27.6950],
-"Малко Търново":[41.9830,27.5170],"Елхово":[42.1670,26.5670],"Тополовград":[42.0830,26.3330]
+"Димитровград":[42.0500,25.6000],"Ихтиман":[42.4330,23.8170],"Самоков":[42.3370,23.5550],
+"Благоевград":[42.0100,23.0900],"Банско":[41.8370,23.4880],"Кюстендил":[42.2833,22.6917],
+"Дупница":[42.2670,23.1170],"Петрич":[41.3950,23.2070],"Велинград":[42.0280,23.9910],
+"Девин":[41.7430,24.3980],"Царево":[42.1700,27.8500],"Созопол":[42.4170,27.6950],
+"Елхово":[42.1670,26.5670],"Тополовград":[42.0830,26.3330]
 };
 const COLORS=["#c0392b","#2874a6","#1e8449","#8e44ad","#b9770e","#17a589","#cb4335","#5d6d7e"];
 const $=id=>document.getElementById(id);
 const store={get(k,d){try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v);}catch(e){return d;}},
              set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
 
-/* ---------- geometry & sun ---------- */
-const R=6371.0088, rad=Math.PI/180;
-function hav(a,b){const dla=(b[0]-a[0])*rad,dlo=(b[1]-a[1])*rad;
-  const h=Math.sin(dla/2)**2+Math.cos(a[0]*rad)*Math.cos(b[0]*rad)*Math.sin(dlo/2)**2;
-  return 2*R*Math.asin(Math.sqrt(h));}
-function bear(p,q){const la1=p[0]*rad,la2=q[0]*rad,dlo=(q[1]-p[1])*rad;
-  const y=Math.sin(dlo)*Math.cos(la2),x=Math.cos(la1)*Math.sin(la2)-Math.sin(la1)*Math.cos(la2)*Math.cos(dlo);
-  return (Math.atan2(y,x)/rad+360)%360;}
-function angDiff(a,b){let d=Math.abs(a-b)%360;return d>180?360-d:d;}
-function resample(g,step){const out=[g[0]];let acc=0;
-  for(let i=1;i<g.length;i++){acc+=hav(g[i-1],g[i]);if(acc>=step){out.push(g[i]);acc=0;}}
-  out.push(g[g.length-1]);return out;}
-function curviness(g){const p=resample(g,0.3);if(p.length<3)return 0;let t=0,km=0;
-  for(let i=1;i<p.length-1;i++){t+=angDiff(bear(p[i-1],p[i]),bear(p[i],p[i+1]));km+=hav(p[i-1],p[i]);}
-  return t/Math.max(km,1e-9);}
-function cellSet(g){const s=new Set();for(const p of resample(g,0.5))s.add(Math.round(p[0]/0.02)+"_"+Math.round(p[1]/0.02));return s;}
-function overlap(a,b){const A=cellSet(a),B=cellSet(b);let n=0;for(const k of A)if(B.has(k))n++;
-  return n/Math.max(1,Math.min(A.size,B.size));}
-function solar(d,lat,lon){
-  const jd=d.getTime()/86400000+2440587.5,n=jd-2451545.0;
-  let L=(280.460+0.9856474*n)%360,g=(357.528+0.9856003*n)%360;
-  const lam=L+1.915*Math.sin(g*rad)+0.020*Math.sin(2*g*rad),eps=23.439-4e-7*n;
-  const alpha=Math.atan2(Math.cos(eps*rad)*Math.sin(lam*rad),Math.cos(lam*rad));
-  const delta=Math.asin(Math.sin(eps*rad)*Math.sin(lam*rad));
-  let gmst=(18.697374558+24.06570982441908*n)%24; if(gmst<0)gmst+=24;
-  const H=(gmst*15+lon)*rad-alpha,phi=lat*rad;
-  const alt=Math.asin(Math.sin(phi)*Math.sin(delta)+Math.cos(phi)*Math.cos(delta)*Math.cos(H));
-  let az=Math.atan2(-Math.sin(H),Math.tan(delta)*Math.cos(phi)-Math.sin(phi)*Math.cos(H));
-  return {alt:alt/rad,az:(az/rad+360)%360};}
-function glare(r,dep){
-  const g=r.geom,segT=r.segT,n=g.length;
-  let t=0,hit=0,tot=segT.reduce((a,b)=>a+b,0),flags=new Array(n).fill(false);
-  for(let i=1;i<n;i++){
-    const s=solar(new Date(dep.getTime()+t*1000),g[i][0],g[i][1]);
-    if(s.alt>-1&&s.alt<15&&angDiff(s.az,bear(g[i-1],g[i]))<30){hit+=segT[i-1];flags[i]=flags[i-1]=true;}
-    t+=segT[i-1];
-  }
-  return {pct:100*hit/Math.max(tot,1e-9),flags};}
-
-/* ---------- routing ---------- */
-const WAYCAT={1:"магистрала",4:"черен път",8:"коловоз",3:"ферибот"};
-function spread(geom,total){const d=[];let s=0;
-  for(let i=1;i<geom.length;i++){const x=hav(geom[i-1],geom[i]);d.push(x);s+=x;}
-  return d.map(x=>x/Math.max(s,1e-9)*total);}
-async function osrm(pts){
-  const c=pts.map(p=>p[1].toFixed(5)+","+p[0].toFixed(5)).join(";");
-  const r=await fetch(`https://router.project-osrm.org/route/v1/driving/${c}?overview=full&geometries=geojson&annotations=duration`);
-  if(!r.ok) throw new Error("маршрутизаторът не отговаря ("+r.status+")");
-  const d=await r.json(); if(d.code!=="Ok") throw new Error("няма маршрут");
-  const rt=d.routes[0],geom=rt.geometry.coordinates.map(c=>[c[1],c[0]]);
-  let segT=[]; rt.legs.forEach(l=>{segT=segT.concat((l.annotation&&l.annotation.duration)||[]);});
-  if(segT.length!==geom.length-1) segT=spread(geom,rt.duration);
-  return {geom,segT,dist:rt.distance/1000,dur:rt.duration,mix:null};}
-async function ors(pts,key){
-  const body={coordinates:pts.map(p=>[p[1],p[0]]),extra_info:["waycategory"],instructions:true};
-  const r=await fetch("https://api.openrouteservice.org/v2/directions/driving-car/geojson",
-    {method:"POST",headers:{"Authorization":key,"Content-Type":"application/json"},body:JSON.stringify(body)});
-  if(!r.ok) throw new Error("ORS "+r.status+(r.status===403?" — ключът не е приет":""));
-  const f=(await r.json()).features[0];
-  const geom=f.geometry.coordinates.map(c=>[c[1],c[0]]);
-  const dist=f.properties.summary.distance/1000,dur=f.properties.summary.duration;
-  let segT=new Array(geom.length-1).fill(0),filled=false;
-  try{(f.properties.segments||[]).forEach(sg=>(sg.steps||[]).forEach(st=>{
-    const [a,b]=st.way_points; if(b<=a)return; let len=0;
-    for(let i=a+1;i<=b&&i<geom.length;i++) len+=hav(geom[i-1],geom[i]);
-    for(let i=a+1;i<=b&&i<geom.length;i++) segT[i-1]=st.duration*(hav(geom[i-1],geom[i])/Math.max(len,1e-9));
-    filled=true;}));}catch(e){}
-  if(!filled||segT.some(x=>!isFinite(x))) segT=spread(geom,dur);
-  const mix={},vals=(f.properties.extras&&f.properties.extras.waycategory&&f.properties.extras.waycategory.values)||[];
-  vals.forEach(([a,b,v])=>{if(!WAYCAT[v])return;let m=0;
-    for(let i=a+1;i<=b&&i<geom.length;i++) m+=hav(geom[i-1],geom[i]);
-    mix[WAYCAT[v]]=(mix[WAYCAT[v]]||0)+m/Math.max(dist,.001)*100;});
-  return {geom,segT,dist,dur,mix};}
-const key=()=>($("orskey").value||"").trim();
-const route=pts=>key()?ors(pts,key()):osrm(pts);
-
-/* ---------- name a route by the towns it actually passes ---------- */
-function hitsOf(geom){
-  const pts=resample(geom,1.0);
-  const cum=[0];
-  for(let i=1;i<pts.length;i++) cum.push(cum[i-1]+hav(pts[i-1],pts[i]));
-  const total=cum[cum.length-1]||1;
-  const out=[];
-  for(const [name,P] of Object.entries(Object.assign({},TOWNS,EXTRA))){
-    let best=1e9,bi=0;
-    for(let i=0;i<pts.length;i++){const d=hav(P,pts[i]); if(d<best){best=d;bi=i;}}
-    const near = EXTRA[name] ? 6 : 9;
-    if(best<near){ const pos=cum[bi]/total; if(pos>0.04&&pos<0.96) out.push({name,pos}); }
-  }
-  out.sort((a,b)=>a.pos-b.pos);
-  return out;
-}
-/* common stretches say nothing about the choice, so they are dropped */
-function labelFrom(hits, forced, common){
-  let h=hits.filter(x=>!common.has(x.name));
-  if(!h.length) h=hits;
-  let keep=[];
-  for(const x of h){ if(!keep.length || x.pos-keep[keep.length-1].pos>0.17) keep.push(x); }
-  for(const f of forced) if(!keep.some(k=>k.name===f)){
-    const g=h.find(x=>x.name===f);
-    if(g){ keep.push(g); keep.sort((a,b)=>a.pos-b.pos); }
-  }
-  if(keep.length>3){
-    let trio=[keep[0],keep[Math.floor(keep.length/2)],keep[keep.length-1]];
-    for(const f of forced) if(!trio.some(k=>k.name===f)){
-      const g=keep.find(x=>x.name===f); if(g) trio[1]=g;
-    }
-    keep=trio.sort((a,b)=>a.pos-b.pos);
-  }
-  const names=keep.map(k=>k.name);
-  if(!names.length) return "направо";
-  return "през "+(names.length>1
-    ? names.slice(0,-1).join(", ")+" и "+names[names.length-1]
-    : names[0]);
+/* Only used to tell near-identical search hits apart. */
+const DEG=Math.PI/180;
+function hav(a,b){
+  const dLat=(b[0]-a[0])*DEG,dLon=(b[1]-a[1])*DEG;
+  const h=Math.sin(dLat/2)**2+Math.cos(a[0]*DEG)*Math.cos(b[0]*DEG)*Math.sin(dLon/2)**2;
+  return 12742.0176*Math.asin(Math.sqrt(h));
 }
 
-/* ---------- state ---------- */
-let START=null, STARTNAME="моето местоположение", DEST=null, VIA=null, EXTRA={}, ROUTES=[], SEL=0, map=null, layers=[];
+const TYPE_BG={city:"град",town:"град",village:"село",hamlet:"махала",suburb:"квартал",
+  neighbourhood:"квартал",isolated_dwelling:"колиби",locality:"местност",
+  residential:"улица",living_street:"улица",pedestrian:"улица",unclassified:"улица",
+  road:"улица",tertiary:"път",secondary:"път",primary:"път",trunk:"път",
+  motorway:"магистрала",river:"река",reservoir:"язовир",water:"водоем",
+  peak:"връх",monastery:"манастир",attraction:"забележителност"};
+/* Whole provinces share a town's name but sit at the centre of their area,
+   which can be a different village 15 km away. Never offer them. */
+const SKIP_TYPES=new Set(["state","state_district","county","country","region",
+  "province","municipality","postcode","political"]);
+/* "ул." and the like make the place search return nothing at all. */
+function cleanQuery(q){
+  return q.replace(/(^|[\s,])(бул|ул|пл|кв|жк)\.?\s*/gi,"$1")
+          .replace(/(^|[\s,])(с|гр|м|х)\.\s*/gi,"$1")
+          .replace(/\s{2,}/g," ").trim();
+}
+
+let START=null, DEST=null, VIA=null, DATA=null, SEL=0, map=null, layers=[];
 
 function locate(){
   if(!navigator.geolocation){ $("fromline").textContent="Браузърът не дава местоположение — напиши откъде тръгваш."; return; }
   $("fromline").textContent="Търся къде си…";
   navigator.geolocation.getCurrentPosition(
-    p=>{ START=[p.coords.latitude,p.coords.longitude]; STARTNAME="моето местоположение";
+    p=>{ START={name:"моето местоположение",ll:[p.coords.latitude,p.coords.longitude]};
          $("start").value="моето местоположение";
          $("fromline").innerHTML='Тръгвам оттам, където си сега. <button id="again">намери ме пак</button>';
          $("again").onclick=locate; check(); },
@@ -323,26 +225,7 @@ function locate(){
 }
 function check(){ $("go").disabled = !(START && DEST); }
 
-/* ---------- place search, used by both fields ---------- */
-const TYPE_BG={city:"град",town:"град",village:"село",hamlet:"махала",suburb:"квартал",
-  neighbourhood:"квартал",isolated_dwelling:"колиби",locality:"местност",
-  residential:"улица",living_street:"улица",pedestrian:"улица",unclassified:"улица",
-  road:"улица",tertiary:"път",secondary:"път",primary:"път",trunk:"път",
-  motorway:"магистрала",river:"река",reservoir:"язовир",water:"водоем",
-  peak:"връх",monastery:"манастир",attraction:"забележителност"};
-
-/* "ул." and the like make the place search return nothing at all,
-   so they come off before the query goes out */
-function cleanQuery(q){
-  return q.replace(/(^|[\s,])(бул|ул|пл|кв|жк)\.?\s*/gi,"$1")
-          .replace(/(^|[\s,])(с|гр|м|х)\.\s*/gi,"$1")
-          .replace(/\s{2,}/g," ").trim();
-}
-/* whole provinces and municipalities share a town's name but sit at its centre
-   of area, which can be 30 km away in a different village — never offer them */
-const SKIP_TYPES=new Set(["state","state_district","county","country","region",
-  "province","municipality","postcode","political"]);
-
+/* ---------- place search, used by all three fields ---------- */
 function wireSearch(inputId, suggId, onPick, onClear){
   let timer=null;
   const inp=$(inputId), sug=$(suggId);
@@ -350,7 +233,7 @@ function wireSearch(inputId, suggId, onPick, onClear){
     sug.innerHTML=items.map((it,i)=>
       `<li data-i="${i}"><b>${it.name}</b>${it.hint?`<span>${it.hint}</span>`:""}</li>`).join("");
     [...sug.children].forEach((li,i)=>li.onclick=()=>{
-      const raw=inp.value;            /* what the person actually typed */
+      const raw=inp.value;
       inp.value=items[i].name; sug.innerHTML="";
       onPick(Object.assign({typed:raw}, items[i]));
     });
@@ -394,10 +277,10 @@ function wireSearch(inputId, suggId, onPick, onClear){
   });
 }
 wireSearch("start","startsugg",
-  p=>{START=p.ll; STARTNAME=p.name; $("fromline").textContent="Тръгвам от "+p.name; check();},
+  p=>{START=p; $("fromline").textContent="Тръгвам от "+p.name; check();},
   ()=>{START=null; $("fromline").textContent=""; check();});
 wireSearch("dest","sugg",p=>{DEST=p;check();},()=>{DEST=null;check();});
-wireSearch("via","viasugg",p=>{VIA=p;EXTRA[p.name]=p.ll;},()=>{VIA=null;});
+wireSearch("via","viasugg",p=>{VIA=p;},()=>{VIA=null;});
 
 function renderRecent(){
   const rec=store.get("recent",[]);
@@ -408,131 +291,65 @@ function renderRecent(){
 }
 function remember(d){
   const rec=store.get("recent",[]).filter(r=>r.name!==d.name);
-  rec.unshift(d); store.set("recent",rec.slice(0,5)); renderRecent();
+  rec.unshift({name:d.name,ll:d.ll,typed:d.typed||""});
+  store.set("recent",rec.slice(0,5)); renderRecent();
 }
 
-/* ---------- corridors ---------- */
-/* The first few are the towns nearest the straight line — the variations
-   anyone expects. The rest are chosen for being far from each other,
-   because that is where the genuinely different ways hide. Picking only
-   the nearest, as this did at first, buried them: on София–Каварна the
-   southern way over the Айтоски проход came 52nd, though it lengthens
-   the trip by 6%. */
-const MAX_CANDIDATES=12, CLOSE_PICKS=3;
+/* ---------- ask the server ---------- */
+const asPlace=p=>p && ({lat:p.ll[0], lon:p.ll[1], name:p.name, query:p.typed||p.name});
 
-function candidates(A,B,km){
-  const base=hav(A,B),out=[];
-  for(const [n,P] of Object.entries(TOWNS)){
-    const da=hav(A,P),db=hav(P,B);
-    if(da<12||db<12) continue;
-    if((da+db)/base>1.45) continue;
-    const off=(da+db-base)/2;
-    if(off>km) continue;
-    out.push({name:n,ll:P,off});
-  }
-  if(out.length<=MAX_CANDIDATES) return out;
-
-  out.sort((a,b)=>a.off-b.off);
-  const picked=out.slice(0,CLOSE_PICKS), rest=out.slice(CLOSE_PICKS);
-  while(picked.length<MAX_CANDIDATES && rest.length){
-    let bi=0,bd=-1;
-    rest.forEach((c,i)=>{
-      const near=Math.min(...picked.map(p=>hav(p.ll,c.ll)));
-      if(near>bd){bd=near;bi=i;}
-    });
-    picked.push(rest.splice(bi,1)[0]);
-  }
-  return picked;
-}
 async function run(){
   if(!START||!DEST) return;
-  $("go").disabled=true; $("results").innerHTML=""; ROUTES=[]; SEL=0;
-  const km=Math.max(10,+$("spread").value||70);
-  const vias=candidates(START,DEST.ll,km);
-  const jobs=[{label:"най-прекият",via:[],pin:false}]
-    .concat(VIA?[{label:"през "+VIA.name,via:[{name:VIA.name,ll:VIA.ll}],pin:true}]:[])
-    .concat(vias.map(v=>({label:"през "+v.name,via:[v],pin:false})));
-  const found=[];
-  for(let i=0;i<jobs.length;i++){
-    $("status").textContent=`Смятам ${i+1} от ${jobs.length}…`;
-    try{
-      const r=await route([START].concat(jobs[i].via.map(v=>v.ll),[DEST.ll]));
-      r.label=jobs[i].label; r.via=jobs[i].via; r.pin=jobs[i].pin; found.push(r);
-    }catch(e){
-      if(i===0){ $("status").textContent="Не стана: "+e.message; $("go").disabled=false; return; }
-    }
-    if(!key()) await new Promise(r=>setTimeout(r,280));
+  $("go").disabled=true; $("results").innerHTML=""; $("steps").innerHTML="";
+  $("status").textContent="Смятам пътищата…";
+  try{
+    const r=await fetch(API,{method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({from:asPlace(START), to:asPlace(DEST), through:asPlace(VIA),
+                           departure:new Date($("depart").value||Date.now()).toISOString()})});
+    const body=await r.json();
+    if(!r.ok || body.error) throw new Error(body.error||`сървърът отговори с ${r.status}`);
+    DATA=body; SEL=0;
+    DATA.corridors.forEach((c,i)=>{ c.color=COLORS[i%COLORS.length]; });
+    remember(DEST);
+    $("status").textContent=`${DATA.corridors.length} различни пътя до ${DATA.to.name}.`;
+    const src=DATA.corridors[0]?.source;
+    if(src) $("sourcenote").textContent=
+      `Времената идват от: ${src}. „Слънце“ е процентът от карането със слънце ниско и горе-долу насреща.`;
+    render(); drawMap();
+  }catch(e){
+    $("status").textContent="Не стана: "+e.message;
   }
-  found.sort((a,b)=>a.dur-b.dur);
-  /* Процентно ограничение, което върши работа за двучасов път, пуска
-     безсмислици на шестчасов, затова е абсолютно: три четвърти час е
-     горе-долу най-многото, което някой би дал за по-хубав път.
-     Коридор, поискан по име, винаги се пази. */
-  const slowest=found[0].dur+75*60;
-  const worth=found.filter(r=>r.pin||r.dur<=slowest);
-  for(const r of worth.filter(x=>x.pin)) ROUTES.push(r);
-  for(const r of worth.filter(x=>!x.pin)){
-    if(ROUTES.some(k=>overlap(r.geom,k.geom)>0.80)) continue; ROUTES.push(r); }
-  ROUTES.sort((a,b)=>a.dur-b.dur);
-  const dep=new Date($("depart").value||Date.now());
-  ROUTES.forEach(r=>{ r.hits=hitsOf(r.geom); });
-  let common=new Set(ROUTES.length?ROUTES[0].hits.map(h=>h.name):[]);
-  ROUTES.slice(1).forEach(r=>{ const s=new Set(r.hits.map(h=>h.name));
-    common=new Set([...common].filter(n=>s.has(n))); });
-  ROUTES.forEach((r,i)=>{ r.color=COLORS[i%COLORS.length];
-    r.label=labelFrom(r.hits, r.via.map(v=>v.name), common);
-    const g=glare(r,dep); r.glare=g.pct; r.curv=curviness(r.geom); });
-  const seen={};
-  ROUTES.forEach(r=>{ seen[r.label]=(seen[r.label]||0)+1;
-    if(seen[r.label]>1) r.label+=" — вариант "+seen[r.label]; });
-  remember(DEST);
-  $("status").textContent=`${ROUTES.length} различни пътя до ${DEST.name}.`;
-  render(); drawMap(); $("go").disabled=false;
+  $("go").disabled=false;
 }
 
-const fmt=s=>{const m=Math.round(s/60);return Math.floor(m/60)+":"+String(m%60).padStart(2,"0");};
-/* OpenStreetMap has almost no house numbers in Bulgaria, so a typed address
-   lands on the street. Google knows the numbers — when the text holds one,
-   hand Google the words instead of a point and let it find the door. */
-function destParam(){
-  const t=(DEST.typed||"").trim();
-  if(/\d/.test(t)) return encodeURIComponent(t);
-  return DEST.ll[0].toFixed(5)+","+DEST.ll[1].toFixed(5);
-}
-function gmaps(r){
-  const wp=r.via.map(v=>v.ll[0].toFixed(5)+","+v.ll[1].toFixed(5)).join("|");
-  return "https://www.google.com/maps/dir/?api=1&travelmode=driving"
-    +"&origin="+START[0].toFixed(5)+","+START[1].toFixed(5)
-    +"&destination="+destParam()
-    +(wp?"&waypoints="+encodeURIComponent(wp):"");
-}
+const fmt=m=>Math.floor(m/60)+":"+String(m%60).padStart(2,"0");
+
 function render(){
-  if(!ROUTES.length){ $("results").innerHTML=""; $("steps").innerHTML=""; return; }
+  const list=DATA?.corridors||[];
+  if(!list.length){ $("results").innerHTML=""; $("steps").innerHTML=""; return; }
   $("steps").innerHTML=`<div class="steps">
     <b>1.</b> Пусни Waze, за да вика за полиция, и се върни тук.
     <a href="https://waze.com/ul" target="_blank" rel="noopener">Отвори Waze ↗</a>
     <p><b>2.</b> После натисни „Карай по този“ отдолу — Google Maps тръгва последен и остава отпред, а Waze предупреждава отзад.</p>
   </div>`;
-  const best=ROUTES[0].dur;
-  $("results").innerHTML=ROUTES.map((r,i)=>{
-    const d=Math.round((r.dur-best)/60);
-    const delta=d===0?'<span class="best">най-бърз</span>':`<span class="plus">+${d} мин</span>`;
-    const mix=r.mix?Object.entries(r.mix).filter(([,v])=>v>1)
-        .map(([k,v])=>`${k} <b>${v.toFixed(0)}%</b>`).join(" · "):"";
+  const housenumber=/\d/.test(DATA.to.query||"");
+  $("results").innerHTML=list.map((c,i)=>{
+    const delta=c.minutesSlowerThanFastest===0
+      ? '<span class="best">най-бърз</span>'
+      : `<span class="plus">+${c.minutesSlowerThanFastest} мин</span>`;
     return `<div class="res ${i===SEL?"sel":""}" data-i="${i}">
       <div class="rh">
-        <h2><span class="sw" style="background:${r.color}"></span>${r.label}</h2>
+        <h2><span class="sw" style="background:${c.color}"></span>${c.label}</h2>
         <span class="delta">${delta}</span>
       </div>
       <div class="facts">
-        <span><b>${fmt(r.dur)}</b> ч</span>
-        <span><b>${r.dist.toFixed(0)}</b> км</span>
-        <span>завои <b>${r.curv.toFixed(0)}</b>°/км</span>
-        <span>слънце <b>${r.glare.toFixed(0)}%</b></span>
+        <span><b>${fmt(c.minutes)}</b> ч</span>
+        <span><b>${c.km}</b> км</span>
+        <span>завои <b>${c.curvinessDegPerKm}</b>°/км</span>
+        <span>слънце <b>${c.sunInEyesPercent}%</b></span>
       </div>
-      ${mix?`<div class="facts">${mix}</div>`:""}
-      <a class="drive" href="${gmaps(r)}" target="_blank" rel="noopener">Карай по този</a>
-      ${/\d/.test((DEST.typed||"")) ? `<p style="margin:8px 0 0;font-size:12.5px;color:var(--muted)">Google ще търси „${DEST.typed}“ с номера — картата тук знае само улицата.</p>` : ""}
+      <a class="drive" href="${c.googleMapsUrl}" target="_blank" rel="noopener">Карай по този</a>
+      ${housenumber?`<p style="margin:8px 0 0;font-size:12.5px;color:var(--muted)">Google ще търси „${DATA.to.query}“ с номера — картата тук знае само улицата.</p>`:""}
     </div>`;
   }).join("");
   [...document.querySelectorAll(".res")].forEach(el=>el.addEventListener("click",ev=>{
@@ -540,36 +357,33 @@ function render(){
     SEL=+el.dataset.i; render(); drawMap();
   }));
 }
+
 function drawMap(){
-  if(!ROUTES.length) return;
+  const list=DATA?.corridors||[];
+  if(!list.length) return;
   $("map").classList.add("on");
   if(!map){ map=L.map("map"); L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     {maxZoom:18,attribution:"© OpenStreetMap"}).addTo(map); }
   layers.forEach(l=>map.removeLayer(l)); layers=[];
-  ROUTES.forEach((r,i)=>{
-    const ln=L.polyline(r.geom,{color:r.color,weight:i===SEL?6:3,opacity:i===SEL?.95:.35}).addTo(map);
+  list.forEach((c,i)=>{
+    const ln=L.polyline(c.points,{color:c.color,weight:i===SEL?6:3,opacity:i===SEL?.95:.35}).addTo(map);
     ln.on("click",ev=>{L.DomEvent.stopPropagation(ev);SEL=i;render();drawMap();});
     layers.push(ln);
   });
   map.invalidateSize();
-  map.fitBounds(L.latLngBounds(ROUTES.map(r=>r.geom).flat()),{padding:[20,20]});
+  map.fitBounds(L.latLngBounds(list.map(c=>c.points).flat()),{padding:[20,20]});
 }
 
 /* ---------- boot ---------- */
 (function(){
   const d=new Date(); d.setMinutes(0,0,0);
   $("depart").value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
-  $("orskey").value=store.get("orskey","");
-  $("orskey").addEventListener("change",()=>store.set("orskey",$("orskey").value.trim()));
   $("go").addEventListener("click",run);
   $("relocate").addEventListener("click",locate);
   $("dest").addEventListener("keydown",e=>{ if(e.key==="Enter"&&DEST){ e.preventDefault(); run(); } });
-  $("depart").addEventListener("change",()=>{
-    if(!ROUTES.length) return;
-    const dep=new Date($("depart").value);
-    ROUTES.forEach(r=>{ r.glare=glare(r,dep).pct; });
-    render();
-  });
+  /* The sun depends on the hour, and so now does the traffic, so a new
+     time means asking again rather than recomputing here. */
+  $("depart").addEventListener("change",()=>{ if(DATA) run(); });
   renderRecent();
   locate();
 })();
