@@ -43,7 +43,6 @@
 </style>
 <div class="top">
   <h1>Byway</h1>
-  <a class="waze" href="https://waze.com/ul" target="_blank" rel="noopener">Пусни Waze отзад ↗</a>
 </div>
 
 <style>
@@ -95,7 +94,14 @@
   .drive{display:block;text-align:center;background:var(--bg);border:1.5px solid var(--accent);
          color:var(--accent);border-radius:10px;padding:12px;text-decoration:none;font-weight:600;font-size:16px}
   .res.sel .drive{background:var(--accent);color:#fff}
+  .steps{background:var(--card);border:1px solid var(--line);border-radius:14px;
+         padding:12px 15px;margin-bottom:14px;font-size:14px;color:var(--muted)}
+  .steps b{color:var(--ink)}
+  .steps a{display:inline-block;margin-top:8px;text-decoration:none;color:var(--accent);
+           border:1px solid var(--accent);border-radius:9px;padding:8px 14px;font-weight:600;font-size:15px}
+  .steps p{margin:7px 0 0;font-size:13px}
 </style>
+<div id="steps"></div>
 <div id="results"></div>
 
 <style>
@@ -432,7 +438,12 @@ function gmaps(r){
     +(wp?"&waypoints="+encodeURIComponent(wp):"");
 }
 function render(){
-  if(!ROUTES.length){ $("results").innerHTML=""; return; }
+  if(!ROUTES.length){ $("results").innerHTML=""; $("steps").innerHTML=""; return; }
+  $("steps").innerHTML=`<div class="steps">
+    <b>1.</b> Пусни Waze, за да вика за полиция, и се върни тук.
+    <a href="https://waze.com/ul" target="_blank" rel="noopener">Отвори Waze ↗</a>
+    <p><b>2.</b> После натисни „Карай по този“ отдолу — Google Maps тръгва последен и остава отпред, а Waze предупреждава отзад.</p>
+  </div>`;
   const best=ROUTES[0].dur;
   $("results").innerHTML=ROUTES.map((r,i)=>{
     const d=Math.round((r.dur-best)/60);
