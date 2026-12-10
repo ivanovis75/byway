@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Byway — сравнявач на пътища</title>
+<meta name="description" content="Показва всички смислени пътища между две точки в България наведнъж — време, характер на пътя и къде слънцето ще бие в очите.">
+<meta name="theme-color" content="#9a4b2e">
+<meta name="apple-mobile-web-app-title" content="Byway">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{
+    --bg:#f6f4ef; --panel:#fffdf8; --ink:#23201b; --muted:#6d675d; --line:#ddd6c8;
+    --accent:#9a4b2e; --good:#2f6b4f; --warn:#b4762a; --glare:#e03c2f;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#1a1916; --panel:#232019; --ink:#ece7dc; --muted:#a39b8c; --line:#3a352b;
+           --accent:#d98b63; --good:#6fbf93; --warn:#e0a955; --glare:#ff6b5c; }
+  }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  h1{font-size:19px;margin:0 0 2px}
+  button{font:inherit;cursor:pointer}
+  .wrap{display:grid;grid-template-columns:minmax(380px,460px) 1fr;height:100vh}
+  @media (max-width:900px){ .wrap{grid-template-columns:1fr;height:auto} #map{height:62vh} }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+<style>
+  .panel{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:16px 18px 40px}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 14px}
+  .row{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center}
+  label{font-size:12px;color:var(--muted);display:block;margin-bottom:3px;letter-spacing:.02em}
+  select,input{font:inherit;padding:7px 8px;border:1px solid var(--line);border-radius:7px;
+               background:var(--bg);color:var(--ink);width:100%}
+  .f{flex:1;min-width:130px}
+  .go{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-weight:600;width:100%}
+  .go[disabled]{opacity:.5}
+  .ghost{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:5px 9px;font-size:12px}
+  details{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}
+  summary{cursor:pointer;font-size:13px;color:var(--muted)}
+  .chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+  .chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);
+        border-radius:999px;padding:3px 10px;font-size:12px}
+  .chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  #status{font-size:13px;color:var(--muted);margin:12px 0;min-height:20px}
+  .res{border:1px solid var(--line);border-radius:10px;margin-bottom:9px;padding:10px 12px;background:var(--bg);cursor:pointer}
+  .res.sel{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+  .res h3{margin:0 0 5px;font-size:14px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+  .sw{width:11px;height:11px;border-radius:50%;flex:none;display:inline-block;margin-right:6px}
+  .nums{font-size:12px;color:var(--muted);display:flex;gap:12px;flex-wrap:wrap}
+  .nums b{color:var(--ink);font-weight:600}
+  .plus{color:var(--warn)}.minus{color:var(--good)}
+  .bars{display:flex;height:6px;border-radius:3px;overflow:hidden;margin:7px 0 6px;background:var(--line)}
+  .acts{display:flex;gap:6px;margin-top:8px}
+  .acts a{font-size:12px;text-decoration:none;border:1px solid var(--line);border-radius:7px;
+          padding:5px 9px;color:var(--ink)}
+  .note{font-size:12px;color:var(--muted);border-left:2px solid var(--line);padding-left:10px;margin-top:14px}
+</style>
+
+<div class="panel">
+  <h1>Byway</h1>
+  <p class="sub">Всички смислени пътища между две точки — наведнъж, както на хартиена карта. После избираш.</p>
+
+  <div class="row">
+    <div class="f"><label>От</label><select id="from"></select></div>
+    <div class="f"><label>До</label><select id="to"></select></div>
+  </div>
+  <div class="row">
+    <div class="f"><label>Тръгване</label><input type="datetime-local" id="depart"></div>
+  </div>
+  <button class="go" id="go">Покажи коридорите</button>
+  <div id="status"></div>
+
+  <div id="chipbox" style="display:none">
+    <label>Междинни точки — изключи или добави</label>
+    <div class="chips" id="chips"></div>
+    <p class="sub" style="margin-top:8px">Можеш и да щракнеш където и да е на картата (покрай язовир, през познато село) — става нов коридор.</p>
+  </div>
+
+  <div id="results"></div>
+
+  <details>
+    <summary>Настройки</summary>
+    <div style="margin-top:10px">
+      <label>Ключ за OpenRouteService (по желание)</label>
+      <input id="orskey" placeholder="без ключ работи с OSRM" autocomplete="off">
+      <p class="sub" style="margin-top:6px">Безплатен ключ от openrouteservice.org/dev — с него се показва и колко от пътя е магистрала, колко черен път и каква настилка. Ключът остава само в този браузър.</p>
+      <label style="margin-top:10px">Колко настрани да търси коридори (км)</label>
+      <input id="spread" type="number" value="70" min="20" max="150">
+    </div>
+  </details>
+
+  <p class="note">Времената са без трафик — добри за сравнение помежду им, не са точна прогноза за час на пристигане. „Слънце“ е процентът от каране със слънце ниско и горе-долу насреща.</p>
+</div>
+
+<div id="map" style="height:100vh"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const TOWNS = {
+"София":[42.6977,23.3219],"Ботевград":[42.9100,23.7900],"Правец":[42.8833,23.9167],
+"Етрополе":[42.8350,24.0000],"Тетевен":[42.9170,24.2670],"Ябланица":[43.0330,24.1170],
+"Луковит":[43.2030,24.1670],"Плевен":[43.4170,24.6170],"Ловеч":[43.1330,24.7170],
+"Троян":[42.8850,24.7170],"Севлиево":[43.0260,25.1130],"Габрово":[42.8750,25.3340],
+"Велико Търново":[43.0760,25.6170],"Горна Оряховица":[43.1270,25.6970],
+"Полски Тръмбеш":[43.3670,25.6330],"Свищов":[43.6170,25.3500],"Павликени":[43.2330,25.3170],
+"Левски":[43.3670,25.1330],"Бяла (Русе)":[43.4670,25.7330],"Русе":[43.8360,25.9660],
+"Две могили":[43.6000,25.8670],"Кубрат":[43.7960,26.5010],"Завет":[43.7670,26.6670],
+"Исперих":[43.7170,26.8330],"Разград":[43.5262,26.5250],"Търговище":[43.2490,26.5730],
+"Попово":[43.3500,26.2330],"Омуртаг":[43.1060,26.4190],"Шумен":[43.2706,26.9361],
+"Нови пазар":[43.3500,27.2000],"Каспичан":[43.3170,27.1670],"Каолиново":[43.6170,27.1000],
+"Дулово":[43.8170,27.1500],"Силистра":[44.1170,27.2610],"Тервел":[43.7500,27.4170],
+"Добрич":[43.5726,27.8273],"Ген. Тошево":[43.7000,28.0330],"Балчик":[43.4170,28.1670],
+"Каварна":[43.4333,28.3333],"Шабла":[43.5330,28.5330],"Варна":[43.2141,27.9147],
+"Девня":[43.2170,27.5670],"Провадия":[43.1830,27.4330],"Вел. Преслав":[43.1670,26.8170],
+"Смядово":[43.0670,26.9500],"Антоново":[43.1330,26.0830],"Стражица":[43.2330,25.9670],
+"Елена":[42.9330,25.8830],"Никопол":[43.7000,24.9000],"Белене":[43.6500,25.1170],
+"Червен бряг":[43.2670,24.1000],"Долни Дъбник":[43.4000,24.4330],"Бяла Слатина":[43.4670,23.9330],
+"Враца":[43.2103,23.5527],"Мездра":[43.1500,23.7000],"Роман":[43.1500,23.9170],
+"Оряхово":[43.7330,23.9670],"Бургас":[42.5040,27.4680],"Айтос":[42.7000,27.2500],
+"Карнобат":[42.6500,26.9830],"Сливен":[42.6860,26.3290],"Стара Загора":[42.4250,25.6350],
+"Казанлък":[42.6170,25.4000],"Ямбол":[42.4840,26.5030],"Обзор":[42.8170,27.8830],
+"Долни чифлик":[42.9830,27.7170],"Дряново":[42.9830,25.4830],"Трявна":[42.8670,25.5000]
+};
+const COLORS = ["#c0392b","#2874a6","#1e8449","#8e44ad","#b9770e","#17a589","#cb4335","#5d6d7e"];
+
+/* ---------- geometry ---------- */
+const R=6371.0088, rad=Math.PI/180;
+function hav(a,b){const dla=(b[0]-a[0])*rad,dlo=(b[1]-a[1])*rad;
+  const h=Math.sin(dla/2)**2+Math.cos(a[0]*rad)*Math.cos(b[0]*rad)*Math.sin(dlo/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));}
+function bear(p,q){const la1=p[0]*rad,la2=q[0]*rad,dlo=(q[1]-p[1])*rad;
+  const y=Math.sin(dlo)*Math.cos(la2), x=Math.cos(la1)*Math.sin(la2)-Math.sin(la1)*Math.cos(la2)*Math.cos(dlo);
+  return (Math.atan2(y,x)/rad+360)%360;}
+function angDiff(a,b){let d=Math.abs(a-b)%360;return d>180?360-d:d;}
+function resample(g,step){const out=[g[0]];let acc=0;
+  for(let i=1;i<g.length;i++){acc+=hav(g[i-1],g[i]);if(acc>=step){out.push(g[i]);acc=0;}}
+  out.push(g[g.length-1]);return out;}
+function curviness(g){const p=resample(g,0.3);if(p.length<3)return 0;let turn=0,km=0;
+  for(let i=1;i<p.length-1;i++){turn+=angDiff(bear(p[i-1],p[i]),bear(p[i],p[i+1]));km+=hav(p[i-1],p[i]);}
+  return turn/Math.max(km,1e-9);}
+function cellSet(g){const s=new Set();for(const p of resample(g,0.5))s.add(Math.round(p[0]/0.02)+"_"+Math.round(p[1]/0.02));return s;}
+function overlap(a,b){const A=cellSet(a),B=cellSet(b);let n=0;for(const k of A)if(B.has(k))n++;
+  return n/Math.max(1,Math.min(A.size,B.size));}
+
+/* ---------- sun ---------- */
+function solar(dateUTC,lat,lon){
+  const jd=dateUTC.getTime()/86400000+2440587.5, n=jd-2451545.0;
+  let L=(280.460+0.9856474*n)%360, g=(357.528+0.9856003*n)%360;
+  const lam=L+1.915*Math.sin(g*rad)+0.020*Math.sin(2*g*rad), eps=23.439-4e-7*n;
+  const alpha=Math.atan2(Math.cos(eps*rad)*Math.sin(lam*rad),Math.cos(lam*rad));
+  const delta=Math.asin(Math.sin(eps*rad)*Math.sin(lam*rad));
+  let gmst=(18.697374558+24.06570982441908*n)%24; if(gmst<0)gmst+=24;
+  const H=(gmst*15+lon)*rad-alpha, phi=lat*rad;
+  const alt=Math.asin(Math.sin(phi)*Math.sin(delta)+Math.cos(phi)*Math.cos(delta)*Math.cos(H));
+  let az=Math.atan2(-Math.sin(H),Math.tan(delta)*Math.cos(phi)-Math.sin(phi)*Math.cos(H));
+  return {alt:alt/rad, az:(az/rad+360)%360};
+}
+/* marks each geometry point: is the sun low and ahead when you are there? */
+function glare(route, departLocal){
+  const g=route.geom, segT=route.segT, n=g.length;
+  let t=0, glareT=0, total=segT.reduce((a,b)=>a+b,0), flags=new Array(n).fill(false);
+  for(let i=1;i<n;i++){
+    const when=new Date(departLocal.getTime()+t*1000);
+    const head=bear(g[i-1],g[i]);
+    const s=solar(when,g[i][0],g[i][1]);
+    const hit = s.alt>-1 && s.alt<15 && angDiff(s.az,head)<30;
+    if(hit){glareT+=segT[i-1];flags[i]=flags[i-1]=true;}
+    t+=segT[i-1];
+  }
+  return {pct:100*glareT/Math.max(total,1e-9), flags};
+}
+
+/* ---------- routing ---------- */
+const WAYCAT={1:"магистрала",4:"черен път",8:"коловоз",3:"ферибот"};
+async function osrm(points){
+  const c=points.map(p=>p[1].toFixed(5)+","+p[0].toFixed(5)).join(";");
+  const u=`https://router.project-osrm.org/route/v1/driving/${c}?overview=full&geometries=geojson&annotations=duration&steps=false`;
+  const r=await fetch(u); if(!r.ok) throw new Error("OSRM "+r.status);
+  const d=await r.json(); if(d.code!=="Ok") throw new Error("OSRM "+d.code);
+  const rt=d.routes[0], geom=rt.geometry.coordinates.map(c=>[c[1],c[0]]);
+  let segT=[]; rt.legs.forEach(l=>{segT=segT.concat((l.annotation&&l.annotation.duration)||[]);});
+  if(segT.length!==geom.length-1) segT=spread(geom,rt.duration);
+  return {geom,segT,dist:rt.distance/1000,dur:rt.duration,mix:null};
+}
+function spread(geom,total){const d=[];let sum=0;
+  for(let i=1;i<geom.length;i++){const x=hav(geom[i-1],geom[i]);d.push(x);sum+=x;}
+  return d.map(x=>x/Math.max(sum,1e-9)*total);}
+async function ors(points,key){
+  const body={coordinates:points.map(p=>[p[1],p[0]]),extra_info:["waycategory","surface"],instructions:true};
+  const r=await fetch("https://api.openrouteservice.org/v2/directions/driving-car/geojson",
+    {method:"POST",headers:{"Authorization":key,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(!r.ok) throw new Error("ORS "+r.status+(r.status===403?" (ключът не е приет)":""));
+  const d=await r.json(); const f=d.features[0];
+  const geom=f.geometry.coordinates.map(c=>[c[1],c[0]]);
+  const dist=f.properties.summary.distance/1000, dur=f.properties.summary.duration;
+  let segT=new Array(geom.length-1).fill(0), filled=false;
+  try{
+    (f.properties.segments||[]).forEach(sg=>(sg.steps||[]).forEach(st=>{
+      const [a,b]=st.way_points; if(b<=a) return;
+      let len=0; for(let i=a+1;i<=b&&i<geom.length;i++) len+=hav(geom[i-1],geom[i]);
+      for(let i=a+1;i<=b&&i<geom.length;i++) segT[i-1]=st.duration*(hav(geom[i-1],geom[i])/Math.max(len,1e-9));
+      filled=true;}));
+  }catch(e){}
+  if(!filled||segT.some(x=>!isFinite(x))) segT=spread(geom,dur);
+  const mix={};
+  const vals=(f.properties.extras&&f.properties.extras.waycategory&&f.properties.extras.waycategory.values)||[];
+  let totalM=f.properties.summary.distance;
+  vals.forEach(([a,b,v])=>{ if(!WAYCAT[v])return; let m=0;
+    for(let i=a+1;i<=b&&i<geom.length;i++) m+=hav(geom[i-1],geom[i])*1000;
+    mix[WAYCAT[v]]=(mix[WAYCAT[v]]||0)+m/Math.max(totalM,1)*100;});
+  return {geom,segT,dist,dur,mix};
+}
+function engineKey(){return (document.getElementById("orskey").value||"").trim();}
+async function routeVia(points){const k=engineKey();return k?ors(points,k):osrm(points);}
+
+/* ---------- candidates ---------- */
+function candidates(A,B,spreadKm){
+  const base=hav(A,B),out=[];
+  for(const [name,P] of Object.entries(TOWNS)){
+    const da=hav(A,P),db=hav(P,B);
+    if(da<8||db<8) continue;
+    if((da+db)/base>1.45) continue;
+    if((da+db-base)/2>spreadKm) continue;
+    out.push(name);
+  }
+  return out;
+}
+
+/* ---------- map ---------- */
+const map=L.map("map",{zoomControl:true}).setView([43.2,26.5],7);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  {maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
+let layers=[], glareLayers=[], pins=[], extraVias=[];
+function clearMap(){layers.forEach(l=>map.removeLayer(l));layers=[];
+  glareLayers.forEach(l=>map.removeLayer(l));glareLayers=[];}
+
+/* ---------- state ---------- */
+let ROUTES=[], SEL=-1, OFF=new Set();
+const $=id=>document.getElementById(id);
+const fmt=s=>{const m=Math.round(s/60);return Math.floor(m/60)+":"+String(m%60).padStart(2,"0");};
+
+function fillSelects(){
+  const names=Object.keys(TOWNS).sort((a,b)=>a.localeCompare(b,"bg"));
+  for(const el of [$("from"),$("to")])
+    el.innerHTML=names.map(n=>`<option>${n}</option>`).join("");
+  $("from").value="Разград"; $("to").value="Каварна";
+  const d=new Date(); d.setMinutes(0,0,0);
+  $("depart").value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+}
+fillSelects();
+try{ const k=localStorage.getItem("orskey"); if(k) $("orskey").value=k; }catch(e){}
+$("orskey").addEventListener("change",()=>{try{localStorage.setItem("orskey",$("orskey").value.trim());}catch(e){}});
+
+map.on("click",e=>{
+  extraVias.push({name:"точка на картата "+(extraVias.length+1),ll:[e.latlng.lat,e.latlng.lng]});
+  const m=L.circleMarker([e.latlng.lat,e.latlng.lng],{radius:5,color:"#000",fillColor:"#fff",fillOpacity:1}).addTo(map);
+  pins.push(m);
+  $("status").textContent="Добавена точка. Натисни „Покажи коридорите“, за да я включи.";
+});
+
+async function run(){
+  const A=TOWNS[$("from").value], B=TOWNS[$("to").value];
+  if(!A||!B||$("from").value===$("to").value){$("status").textContent="Избери две различни места.";return;}
+  $("go").disabled=true; clearMap(); ROUTES=[]; SEL=-1; $("results").innerHTML="";
+  const spreadKm=Math.max(10,+$("spread").value||70);
+  const names=candidates(A,B,spreadKm).filter(n=>!OFF.has(n));
+  const jobs=[{label:"директно",via:[]}].concat(
+    names.map(n=>({label:"през "+n,via:[{name:n,ll:TOWNS[n]}]})),
+    extraVias.map(v=>({label:"през "+v.name,via:[v]})));
+  const found=[];
+  for(let i=0;i<jobs.length;i++){
+    $("status").textContent=`Смятам ${i+1} от ${jobs.length}…`;
+    try{
+      const r=await routeVia([A].concat(jobs[i].via.map(v=>v.ll),[B]));
+      r.label=jobs[i].label; r.via=jobs[i].via; found.push(r);
+    }catch(e){ if(i===0){$("status").textContent="Грешка: "+e.message;$("go").disabled=false;return;} }
+    if(!engineKey()) await new Promise(r=>setTimeout(r,300));
+  }
+  found.sort((a,b)=>a.dur-b.dur);
+  ROUTES=[];
+  for(const r of found){ if(ROUTES.some(k=>overlap(r.geom,k.geom)>0.80)) continue; ROUTES.push(r); }
+  ROUTES.forEach((r,i)=>{ r.color=COLORS[i%COLORS.length];
+    const dep=new Date($("depart").value||Date.now());
+    const gl=glare(r,dep); r.glare=gl.pct; r.flags=gl.flags; r.curv=curviness(r.geom); });
+  draw(); render(); $("status").textContent=`${ROUTES.length} наистина различни коридора от ${jobs.length} опита.`;
+  $("chipbox").style.display="block"; renderChips(candidates(A,B,spreadKm));
+  $("go").disabled=false;
+}
+
+function draw(){
+  clearMap(); const all=[];
+  ROUTES.forEach((r,i)=>{
+    const w=i===SEL?6:3, op=SEL<0?0.75:(i===SEL?0.95:0.3);
+    const ln=L.polyline(r.geom,{color:r.color,weight:w,opacity:op}).addTo(map);
+    ln.on("click",ev=>{L.DomEvent.stopPropagation(ev);SEL=i;draw();render();});
+    layers.push(ln); all.push(r.geom);
+    if(i===SEL){ let seg=[];
+      for(let k=0;k<r.geom.length;k++){
+        if(r.flags[k]) seg.push(r.geom[k]);
+        else { if(seg.length>1) glareLayers.push(L.polyline(seg,{color:"#e03c2f",weight:9,opacity:.55}).addTo(map)); seg=[]; }
+      }
+      if(seg.length>1) glareLayers.push(L.polyline(seg,{color:"#e03c2f",weight:9,opacity:.55}).addTo(map));
+    }
+  });
+  if(all.length) map.fitBounds(L.latLngBounds(all.flat()),{padding:[25,25]});
+}
+
+function gmaps(r){
+  const A=TOWNS[$("from").value],B=TOWNS[$("to").value];
+  const wp=r.via.map(v=>v.ll[0].toFixed(5)+","+v.ll[1].toFixed(5)).join("|");
+  return "https://www.google.com/maps/dir/?api=1&travelmode=driving"
+    +"&origin="+A[0].toFixed(5)+","+A[1].toFixed(5)
+    +"&destination="+B[0].toFixed(5)+","+B[1].toFixed(5)
+    +(wp?"&waypoints="+encodeURIComponent(wp):"");
+}
+
+function render(){
+  if(!ROUTES.length){$("results").innerHTML="";return;}
+  const best=ROUTES[0].dur, shortest=Math.min(...ROUTES.map(r=>r.dist));
+  $("results").innerHTML=ROUTES.map((r,i)=>{
+    const d=Math.round((r.dur-best)/60);
+    const delta=d===0?'<span class="minus">най-бърз</span>':`<span class="plus">+${d} мин</span>`;
+    const mix=r.mix?Object.entries(r.mix).filter(([,v])=>v>0.5)
+        .map(([k,v])=>`${k} <b>${v.toFixed(0)}%</b>`).join(" · "):"";
+    return `<div class="res ${i===SEL?"sel":""}" data-i="${i}">
+      <h3><span><span class="sw" style="background:${r.color}"></span>${r.label}</span>${delta}</h3>
+      <div class="nums">
+        <span><b>${r.dist.toFixed(0)}</b> км</span>
+        <span><b>${fmt(r.dur)}</b> ч</span>
+        <span>завои <b>${r.curv.toFixed(0)}</b>°/км</span>
+        <span>слънце <b>${r.glare.toFixed(0)}%</b></span>
+      </div>
+      ${mix?`<div class="nums" style="margin-top:4px">${mix}</div>`:""}
+      <div class="acts">
+        <a href="${gmaps(r)}" target="_blank" rel="noopener">Карай по този →</a>
+      </div></div>`;
+  }).join("");
+  [...document.querySelectorAll(".res")].forEach(el=>
+    el.addEventListener("click",ev=>{ if(ev.target.tagName==="A")return;
+      SEL=+el.dataset.i; draw(); render(); }));
+}
+
+function renderChips(names){
+  $("chips").innerHTML=names.map(n=>
+    `<button class="chip ${OFF.has(n)?"":"on"}" data-n="${n}">${n}</button>`).join("")
+    + extraVias.map((v,i)=>`<button class="chip on" data-x="${i}">${v.name} ✕</button>`).join("");
+  [...document.querySelectorAll("#chips .chip")].forEach(b=>b.addEventListener("click",()=>{
+    if(b.dataset.x!==undefined){ extraVias.splice(+b.dataset.x,1);
+      pins.forEach(p=>map.removeLayer(p)); pins=[];
+      extraVias.forEach(v=>pins.push(L.circleMarker(v.ll,{radius:5,color:"#000",fillColor:"#fff",fillOpacity:1}).addTo(map)));
+    } else { const n=b.dataset.n; OFF.has(n)?OFF.delete(n):OFF.add(n); }
+    renderChips(names);
+  }));
+}
+
+$("go").addEventListener("click",run);
+$("depart").addEventListener("change",()=>{
+  if(!ROUTES.length)return;
+  const dep=new Date($("depart").value);
+  ROUTES.forEach(r=>{const g=glare(r,dep);r.glare=g.pct;r.flags=g.flags;});
+  draw(); render();
+});
+</script>
+</body>
+</html>
