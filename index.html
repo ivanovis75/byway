@@ -47,11 +47,13 @@
 
 <style>
   .ask{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
-  .from{font-size:13px;color:var(--muted);margin-bottom:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .from{font-size:13px;color:var(--muted);margin-top:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .from:empty{display:none}
   .from b{color:var(--ink);font-weight:600}
   .from button{background:none;border:0;color:var(--accent);padding:0;font-size:13px;cursor:pointer;text-decoration:underline}
-  #dest{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:10px;
+  #dest,#start{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:10px;
         background:var(--bg);color:var(--ink);font-size:17px}
+  #start{margin-bottom:8px}
   .via{width:100%;margin-top:8px;padding:10px 14px;border:1px dashed var(--line);border-radius:10px;
        background:transparent;color:var(--ink);font-size:15px}
   .via:focus{border-style:solid}
@@ -72,11 +74,13 @@
   #status{font-size:14px;color:var(--muted);margin:14px 2px;min-height:20px}
 </style>
 <div class="ask">
-  <div class="from" id="fromline">Тръгвам от <b>моето местоположение</b></div>
-  <input id="dest" placeholder="Накъде?" autocomplete="off" enterkeyhint="search">
+  <input id="start" placeholder="Откъде?" autocomplete="off">
+  <ul class="sugg" id="startsugg"></ul>
+  <input id="dest" placeholder="Накъде? — град, село или адрес" autocomplete="off" enterkeyhint="search">
   <ul class="sugg" id="sugg"></ul>
-  <input id="via" class="via" placeholder="през… (по желание — село, язовир, каквото се сетиш)" autocomplete="off">
+  <input id="via" class="via" placeholder="през… (по желание — село, язовир, адрес)" autocomplete="off">
   <ul class="sugg" id="viasugg"></ul>
+  <div class="from" id="fromline"></div>
   <div class="recent" id="recent"></div>
   <button class="go" id="go" disabled>Покажи пътищата</button>
 </div>
@@ -306,28 +310,16 @@ function labelFrom(hits, forced, common){
 let START=null, STARTNAME="моето местоположение", DEST=null, VIA=null, EXTRA={}, ROUTES=[], SEL=0, map=null, layers=[];
 
 function locate(){
-  if(!navigator.geolocation){ startFallback("Браузърът не дава местоположение"); return; }
-  $("fromline").innerHTML='Търся къде си…';
+  if(!navigator.geolocation){ $("fromline").textContent="Браузърът не дава местоположение — напиши откъде тръгваш."; return; }
+  $("fromline").textContent="Търся къде си…";
   navigator.geolocation.getCurrentPosition(
     p=>{ START=[p.coords.latitude,p.coords.longitude]; STARTNAME="моето местоположение";
-         $("fromline").innerHTML='Тръгвам от <b>моето местоположение</b> <button id="chg">смени</button>';
-         $("chg").onclick=pickStart; check(); },
-    e=>startFallback("Местоположението е отказано"),
+         $("start").value="моето местоположение";
+         $("fromline").innerHTML='Тръгвам оттам, където си сега. <button id="again">намери ме пак</button>';
+         $("again").onclick=locate; check(); },
+    e=>{ $("fromline").innerHTML='Местоположението е отказано — напиши откъде тръгваш. <button id="again">опитай пак</button>';
+         $("again").onclick=locate; check(); },
     {enableHighAccuracy:true,timeout:8000,maximumAge:120000});
-}
-function startFallback(why){
-  $("fromline").innerHTML=why+' — <button id="chg">избери откъде</button>';
-  $("chg").onclick=pickStart;
-}
-function pickStart(){
-  const n=prompt("Откъде тръгваш?","София");
-  if(!n) return;
-  const hit=Object.keys(TOWNS).find(t=>t.toLowerCase().startsWith(n.trim().toLowerCase()));
-  if(hit){ START=TOWNS[hit]; STARTNAME=hit;
-    $("fromline").innerHTML=`Тръгвам от <b>${hit}</b> <button id="chg">смени</button>`;
-    $("chg").onclick=pickStart; check(); }
-  else $("fromline").innerHTML=`Не намерих „${n}“ — <button id="chg">пробвай пак</button>`,
-       $("chg").onclick=pickStart;
 }
 function check(){ $("go").disabled = !(START && DEST); }
 
@@ -382,6 +374,9 @@ function wireSearch(inputId, suggId, onPick, onClear){
     },500);
   });
 }
+wireSearch("start","startsugg",
+  p=>{START=p.ll; STARTNAME=p.name; $("fromline").textContent="Тръгвам от "+p.name; check();},
+  ()=>{START=null; $("fromline").textContent=""; check();});
 wireSearch("dest","sugg",p=>{DEST=p;check();},()=>{DEST=null;check();});
 wireSearch("via","viasugg",p=>{VIA=p;EXTRA[p.name]=p.ll;},()=>{VIA=null;});
 
