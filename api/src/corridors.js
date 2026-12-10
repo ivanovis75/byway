@@ -28,7 +28,13 @@ const SAME_ROAD_SHARE = 0.80;
    anyone trades for a nicer road. */
 const MAX_EXTRA_SECONDS = 75 * 60;
 /* Keep the work bounded: the routing service is a shared courtesy. */
-const MAX_CANDIDATES = 12;
+const MAX_CANDIDATES = 24;
+/* How many routes are asked for at once. The courtesy server is shared;
+   Google is not, but a burst of two dozen helps nobody. */
+const ROUTING_CONCURRENCY = 6;
+/* At most this many corridors come back. A paper map shows every road it
+   has; cut the list to three or four and the tool stops being a map. */
+const MAX_CORRIDORS = 10;
 /* The first few picks are the towns closest to the straight line — the
    near-identical variations people expect to see. The rest are chosen
    for distance from each other, because that is where the genuinely
@@ -73,6 +79,67 @@ function candidateTowns(from, to, searchWidthKm) {
     picked.push(rest.splice(bestIndex, 1)[0]);
   }
   return picked;
+}
+
+/* Google Maps takes at most three intermediate points when the link is
+   opened in a mobile browser (nine elsewhere). The phone is the case that
+   matters here. */
+const PIN_POINTS = 3;
+/* Thinning before the pinning search: fine enough to land on the right
+   road, coarse enough not to compare every metre against every metre. */
+const PIN_STEP_KM = 5;
+/* Pins are kept away from the ends, where every corridor shares the road
+   and a pin would only add a stop. */
+const PIN_MARGIN = 0.08;
+/* Share of the trip two pins must be apart to be worth having both. */
+const MIN_PIN_SEPARATION = 0.2;
+
+/** Distance from a point to the nearest point of a line. */
+function distanceToLine(point, line) {
+  let nearest = Infinity;
+  for (const other of line) {
+    const d = distanceKm(point, other);
+    if (d < nearest) nearest = d;
+  }
+  return nearest;
+}
+
+/**
+ * Points that tie a map link to this corridor and no other.
+ *
+ * The forced town alone is not enough. Google is free to choose its own
+ * way before and after it, and on Sofia-Kavarna it took the coast through
+ * Burgas while the measured route went through Provadia: the row then
+ * named a road the driver never drove. Pinning the places where this
+ * corridor is furthest from the fastest one leaves no such room, and
+ * those places are also what makes it a different journey at all.
+ */
+function pinPoints(points, reference) {
+  const thinned = resample(points, PIN_STEP_KM);
+  const referenceThinned = resample(reference, PIN_STEP_KM);
+  const cum = cumulativeKm(thinned);
+  const total = cum[cum.length - 1] || 1;
+
+  const candidates = thinned
+    .map((point, index) => ({
+      point,
+      position: cum[index] / total,
+      apart: distanceToLine(point, referenceThinned),
+    }))
+    .filter((c) => c.position > PIN_MARGIN && c.position < 1 - PIN_MARGIN)
+    .sort((a, b) => b.apart - a.apart);
+
+  /* Most distinctive first, but never two pins on the same stretch: taking
+     the best of each third put two of them four kilometres apart on
+     Razgrad-Kavarna, which pins nothing the third one did not. */
+  const pins = [];
+  for (const candidate of candidates) {
+    if (pins.length === PIN_POINTS) break;
+    if (pins.some((p) => Math.abs(p.position - candidate.position) < MIN_PIN_SEPARATION)) continue;
+    pins.push(candidate);
+  }
+  pins.sort((a, b) => a.position - b.position);
+  return pins.map((p) => p.point);
 }
 
 /* A town counts as "passed" when the line comes this close. */
@@ -162,14 +229,22 @@ export async function findCorridors({ from, to, through = null, departure = new 
 
   const measured = [];
   const failures = [];
-  for (const job of jobs) {
-    const waypoints = [from.point, ...job.via.map((v) => v.point), to.point];
-    try {
-      const found = await route(waypoints, { googleKey, departure });
-      measured.push({ ...found, via: job.via, pinned: job.pinned });
-    } catch (error) {
-      failures.push(`${job.via.map((v) => v.name).join(", ") || "директно"}: ${error.message}`);
-    }
+  for (let i = 0; i < jobs.length; i += ROUTING_CONCURRENCY) {
+    const batch = jobs.slice(i, i + ROUTING_CONCURRENCY);
+    const results = await Promise.allSettled(
+      batch.map((job) =>
+        route([from.point, ...job.via.map((v) => v.point), to.point], { googleKey, departure })
+      )
+    );
+    results.forEach((result, index) => {
+      const job = batch[index];
+      const what = job.via.map((v) => v.name).join(", ") || "директно";
+      if (result.status === "fulfilled") {
+        measured.push({ ...result.value, via: job.via, pinned: job.pinned });
+      } else {
+        failures.push(`${what}: ${result.reason.message}`);
+      }
+    });
   }
   if (!measured.length) {
     throw new Error(`нито един маршрут не се сметна — ${failures[0] || "без подробности"}`);
@@ -203,24 +278,48 @@ export async function findCorridors({ from, to, through = null, departure = new 
   }
 
   const fastest = kept[0].seconds;
-  return kept.map((corridor) => ({
-    label: nameCorridor(corridor.passed, shared, corridor.via.map((v) => v.name)),
+  const quickest = kept[0].points;
+
+  /* Two corridors that end up with the same name are the same journey as
+     far as the driver is concerned, whatever the geometry says. Keep the
+     faster one: Burgas-Kavarna was showing "през Долни чифлик и Балчик"
+     twice, at 171 and 186 km. */
+  const seen = new Set();
+  const named = [];
+  for (const corridor of kept) {
+    const label = nameCorridor(corridor.passed, shared, corridor.via.map((v) => v.name));
+    if (seen.has(label)) continue;
+    seen.add(label);
+    named.push({ corridor, label });
+    if (named.length === MAX_CORRIDORS) break;
+  }
+
+  return named.map(({ corridor, label }) => ({
+    label,
     km: Math.round(corridor.km),
     minutes: Math.round(corridor.seconds / 60),
     minutesSlowerThanFastest: Math.round((corridor.seconds - fastest) / 60),
     curvinessDegPerKm: Math.round(curviness(corridor.points)),
     sunInEyesPercent: Math.round(glarePercent(corridor.points, corridor.segmentSeconds, departure)),
     via: corridor.via.map((v) => v.name),
-    googleMapsUrl: googleMapsLink(from, to, corridor.via),
+    /* The corridor that was not steered through any town is left unpinned:
+       it is the router's own answer to the same question Google Maps will
+       ask, so it needs no steering, and without stops the map still offers
+       its alternatives to look at. */
+    googleMapsUrl: googleMapsLink(
+      from,
+      to,
+      corridor.via.length ? pinPoints(corridor.points, quickest) : []
+    ),
     source: corridor.source,
     points: corridor.points,
   }));
 }
 
-/** A link that starts the drive in Google Maps with the corridor's stops. */
-export function googleMapsLink(from, to, via) {
+/** A link that starts the drive in Google Maps along the corridor. */
+export function googleMapsLink(from, to, pins) {
   const point = (p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`;
-  const waypoints = via.map((v) => point(v.point)).join("|");
+  const waypoints = pins.map(point).join("|");
   return (
     "https://www.google.com/maps/dir/?api=1&travelmode=driving" +
     `&origin=${point(from.point)}` +
