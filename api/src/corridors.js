@@ -10,14 +10,19 @@
 import { TOWNS, PASSES, namingRank } from "./towns.js";
 import { distanceKm, curviness, overlap, cumulativeKm, resample } from "./geo.js";
 import { glarePercent } from "./sun.js";
-import { route } from "./routing.js";
+import { route, routeAlternatives } from "./routing.js";
 
 /* How far off the straight line a town may sit and still be worth trying. */
 const DEFAULT_SEARCH_WIDTH_KM = 70;
 /* A town that makes the trip half as long again is a different journey. */
 const MAX_DETOUR_FACTOR = 1.45;
-/* Towns closer than this to either end do not define a corridor. */
+/* Towns closer than this to either end do not define a corridor — they
+   are on the way out of town whatever road you take. A share of the trip
+   as well, because twelve kilometres from each end of a fifteen-kilometre
+   drive leaves nowhere at all to stand: Godech to Kalotina found not one
+   candidate and came back as a single road. */
 const MIN_FROM_ENDPOINT_KM = 12;
+const MIN_FROM_ENDPOINT_SHARE = 0.25;
 /* Two routes sharing this much of their length are the same road. */
 const SAME_ROAD_SHARE = 0.80;
 /* How much slower than the fastest a corridor may be and still be a
@@ -46,12 +51,13 @@ const CLOSE_PICKS = 3;
 /** Towns that could plausibly anchor a corridor between two points. */
 function candidateTowns(from, to, searchWidthKm) {
   const direct = distanceKm(from, to);
+  const margin = Math.min(MIN_FROM_ENDPOINT_KM, direct * MIN_FROM_ENDPOINT_SHARE);
   const candidates = [];
 
   for (const [name, point] of Object.entries(TOWNS)) {
     const viaFrom = distanceKm(from, point);
     const viaTo = distanceKm(point, to);
-    if (viaFrom < MIN_FROM_ENDPOINT_KM || viaTo < MIN_FROM_ENDPOINT_KM) continue;
+    if (viaFrom < margin || viaTo < margin) continue;
     if ((viaFrom + viaTo) / direct > MAX_DETOUR_FACTOR) continue;
 
     const offLine = (viaFrom + viaTo - direct) / 2;
@@ -261,7 +267,7 @@ function nameCorridor(passed, shared, mustInclude) {
  * even when it resembles another, because it was asked for by name.
  */
 export async function findCorridors({ from, to, through = null, departure = new Date(), searchWidthKm = DEFAULT_SEARCH_WIDTH_KM, googleKey = null }) {
-  const jobs = [{ via: [], pinned: false }];
+  const jobs = [];
   if (through) jobs.push({ via: [through], pinned: true });
   for (const town of candidateTowns(from.point, to.point, searchWidthKm)) {
     jobs.push({ via: [town], pinned: false });
@@ -269,6 +275,18 @@ export async function findCorridors({ from, to, through = null, departure = new 
 
   const measured = [];
   const failures = [];
+
+  /* The direct job asks for the router's own alternatives as well: they
+     are the roads no town can anchor, and they are what Google Maps shows
+     the driver anyway. */
+  try {
+    for (const found of await routeAlternatives(from.point, to.point, { googleKey, departure })) {
+      measured.push({ ...found, via: [], pinned: false });
+    }
+  } catch (error) {
+    failures.push(`директно: ${error.message}`);
+  }
+
   for (let i = 0; i < jobs.length; i += ROUTING_CONCURRENCY) {
     const batch = jobs.slice(i, i + ROUTING_CONCURRENCY);
     const results = await Promise.allSettled(

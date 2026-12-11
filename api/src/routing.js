@@ -32,19 +32,41 @@ const USER_AGENT = "byway/1.0 (route corridor comparison for Bulgaria)";
  * Returns { points, segmentSeconds, km, seconds, source }.
  */
 export async function route(waypoints, options = {}) {
-  if (options.googleKey) {
-    return routeWithGoogle(waypoints, options.googleKey, options.departure);
-  }
-  return routeWithOsrm(waypoints);
+  const found = await routeAll(waypoints, options, false);
+  return found[0];
 }
 
-async function routeWithOsrm(waypoints) {
+/**
+ * The router's own alternatives between two points, best first.
+ *
+ * Forcing a route through a town finds the wide detours, but it cannot
+ * find the two ways round a hill fifteen kilometres apart: no town sits
+ * between them. Godech to Kalotina came back as a single road while Google
+ * Maps offered three. The router already knows them, so ask.
+ *
+ * Only for a plain pair of points — both routers refuse alternatives once
+ * the route has to pass through something.
+ */
+export async function routeAlternatives(from, to, options = {}) {
+  return routeAll([from, to], options, true);
+}
+
+async function routeAll(waypoints, options, alternatives) {
+  const wanted = alternatives && waypoints.length === 2;
+  if (options.googleKey) {
+    return routeWithGoogle(waypoints, options.googleKey, options.departure, wanted);
+  }
+  return routeWithOsrm(waypoints, wanted);
+}
+
+async function routeWithOsrm(waypoints, alternatives = false) {
   const coords = waypoints
     .map(([lat, lon]) => `${lon.toFixed(5)},${lat.toFixed(5)}`)
     .join(";");
   const url =
     `${OSRM_BASE}/route/v1/driving/${coords}` +
-    `?overview=full&geometries=geojson&annotations=duration`;
+    `?overview=full&geometries=geojson&annotations=duration` +
+    (alternatives ? "&alternatives=3" : "");
 
   const response = await fetch(url, {
     headers: { "User-Agent": USER_AGENT },
@@ -57,27 +79,28 @@ async function routeWithOsrm(waypoints) {
     throw new Error(`маршрутизаторът не намери път (${body.code || "без код"})`);
   }
 
-  const found = body.routes[0];
-  const points = found.geometry.coordinates.map(([lon, lat]) => [lat, lon]);
+  return body.routes.map((found) => {
+    const points = found.geometry.coordinates.map(([lon, lat]) => [lat, lon]);
 
-  /* OSRM reports a duration per node pair, but only when annotations
-     survive the whole response; when the lengths disagree, spread the
-     total rather than silently misaligning the timings. */
-  let segmentSeconds = [];
-  for (const leg of found.legs) {
-    segmentSeconds = segmentSeconds.concat(leg.annotation?.duration || []);
-  }
-  if (segmentSeconds.length !== points.length - 1) {
-    segmentSeconds = spreadDuration(points, found.duration);
-  }
+    /* OSRM reports a duration per node pair, but only when annotations
+       survive the whole response; when the lengths disagree, spread the
+       total rather than silently misaligning the timings. */
+    let segmentSeconds = [];
+    for (const leg of found.legs) {
+      segmentSeconds = segmentSeconds.concat(leg.annotation?.duration || []);
+    }
+    if (segmentSeconds.length !== points.length - 1) {
+      segmentSeconds = spreadDuration(points, found.duration);
+    }
 
-  return {
-    points,
-    segmentSeconds,
-    km: found.distance / 1000,
-    seconds: found.duration,
-    source: "OSRM, без трафик",
-  };
+    return {
+      points,
+      segmentSeconds,
+      km: found.distance / 1000,
+      seconds: found.duration,
+      source: "OSRM, без трафик",
+    };
+  });
 }
 
 const asWaypoint = ([lat, lon]) => ({
@@ -88,7 +111,7 @@ const asWaypoint = ([lat, lon]) => ({
    morning still deserves an answer. */
 const FUTURE_MARGIN_MS = 60000;
 
-async function routeWithGoogle(waypoints, key, departure) {
+async function routeWithGoogle(waypoints, key, departure, alternatives = false) {
   const body = {
     origin: asWaypoint(waypoints[0]),
     destination: asWaypoint(waypoints[waypoints.length - 1]),
@@ -97,6 +120,8 @@ async function routeWithGoogle(waypoints, key, departure) {
   };
   if (waypoints.length > 2) {
     body.intermediates = waypoints.slice(1, -1).map(asWaypoint);
+  } else if (alternatives) {
+    body.computeAlternativeRoutes = true;
   }
 
   const leavingAt = departure instanceof Date ? departure : new Date();
@@ -127,20 +152,20 @@ async function routeWithGoogle(waypoints, key, departure) {
   const data = await response.json();
   if (!data.routes?.length) throw new Error("Google не намери път");
 
-  const found = data.routes[0];
-  const points = decodePolyline(found.polyline.encodedPolyline);
-  const seconds = Number(String(found.duration).replace("s", ""));
-
-  return {
-    points,
-    /* Google reports one duration for the whole route; the sun needs a
-       time at each point, and spreading by length is close enough for
-       something that moves a degree every four minutes. */
-    segmentSeconds: spreadDuration(points, seconds),
-    km: found.distanceMeters / 1000,
-    seconds,
-    source: body.departureTime ? "Google, с трафик за часа на тръгване" : "Google",
-  };
+  return data.routes.map((found) => {
+    const points = decodePolyline(found.polyline.encodedPolyline);
+    const seconds = Number(String(found.duration).replace("s", ""));
+    return {
+      points,
+      /* Google reports one duration for the whole route; the sun needs a
+         time at each point, and spreading by length is close enough for
+         something that moves a degree every four minutes. */
+      segmentSeconds: spreadDuration(points, seconds),
+      km: found.distanceMeters / 1000,
+      seconds,
+      source: body.departureTime ? "Google, с трафик за часа на тръгване" : "Google",
+    };
+  });
 }
 
 /** Google's encoded polyline format into [lat, lon] pairs. */
