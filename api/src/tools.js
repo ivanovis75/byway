@@ -81,8 +81,12 @@ export const TOOLS = [
       "Намира всички смислено различни пътища между две места в България и ги " +
       "сравнява по време, разстояние, криволичене и колко от карането ще е със " +
       "слънце в очите. Връща и готова връзка за навигация в Google Maps за всеки. " +
-      "Времената са без трафик и служат за сравнение помежду им, не като прогноза " +
-      "за час на пристигане.",
+      "Числото за слънцето е сметнато от самата геометрия на пътя: за всяка " +
+      "отсечка се взимат височината и азимутът на слънцето в часа, в който " +
+      "колата минава оттам, и отсечката се брои за заслепяваща, когато слънцето " +
+      "е между -1° и 15° над хоризонта и до 30° встрани от посоката на движение. " +
+      "Ползвай това число както е дадено, вместо да го смяташ наново — иначе " +
+      "един и същи път получава различни числа в различни разговори.",
     inputSchema: {
       type: "object",
       properties: {
@@ -155,7 +159,14 @@ const HANDLERS = {
       `От ${describePlace(origin)} до ${describePlace(destination)}` +
       (waypoint ? `, през ${describePlace(waypoint)}` : "") +
       ` — ${corridors.length} различни пътя:`;
-    const note = corridors[0]?.source ? `\n\nВремената са от: ${corridors[0].source}.` : "";
+    /* The assistant on the other end will otherwise recompute the sun from
+       the route geometry and quote a different figure for the same road,
+       so say what the number means where the answer itself can be read. */
+    const note = corridors[0]?.source
+      ? `\n\nВремената са от: ${corridors[0].source}. „Слънце в очите“ е делът ` +
+        `от карането със слънце между -1° и 15° над хоризонта и до 30° встрани ` +
+        `от посоката на движение.`
+      : "";
 
     return {
       text: `${heading}\n\n${corridorTable(corridors)}${note}`,
