@@ -87,8 +87,11 @@ function corridorTable(corridors) {
       c.minutesSlowerThanFastest === 0
         ? "най-бърз"
         : `+${c.minutesSlowerThanFastest} мин`;
+    /* The small-road rows are timed by another router without traffic, so
+       "+40 мин спрямо най-бързия" would compare two different clocks. */
+    const against = c.smallRoads ? "по малки пътища" : slower;
     return (
-      `• ${c.label} — ${hours}:${minutes} ч, ${c.km} км, ${slower}; ` +
+      `• ${c.label} — ${hours}:${minutes} ч, ${c.km} км, ${against}; ` +
       `завои ${c.curvinessDegPerKm}°/км; слънце в очите ${c.sunInEyesPercent}% от пътя\n` +
       `  ${c.googleMapsUrl}`
     );
@@ -113,6 +116,15 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
+        small_roads: {
+          type: "boolean",
+          description:
+            "Да се потърсят и пътища по малките пътища и коловозите. Използвай го, " +
+            "когато човекът иска черни пътища, селски път, или отива някъде, " +
+            "докъдето асфалтът не стига — плаж, язовир, хижа. По подразбиране не. " +
+            "Тези редове идват от друг маршрутизатор, без трафик, затова времената " +
+            "им не се сравняват с останалите.",
+        },
         from: {
           type: "string",
           description: "Откъде — град, село или адрес, например „Разград“ или „Пороище“.",
@@ -154,7 +166,7 @@ export const TOOLS = [
 ];
 
 /** Resolve the places, then compare the ways between them. */
-async function plan({ from, to, through, departure }, context = {}) {
+async function plan({ from, to, through, departure, small_roads: smallRoads }, context = {}) {
   const origin = await resolve(from, "откъде");
   const destination = await resolve(to, "накъде");
   const waypoint = through ? await resolve(through, "през") : null;
@@ -165,6 +177,7 @@ async function plan({ from, to, through, departure }, context = {}) {
     through: waypoint,
     departure: parseDeparture(departure),
     googleKey: context.googleKey || null,
+    smallRoads: Boolean(smallRoads),
   });
   return { from: origin, to: destination, through: waypoint, corridors };
 }

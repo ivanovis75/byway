@@ -118,6 +118,8 @@
   .res{background:var(--card);border:1px solid var(--line);border-radius:14px;
        padding:14px 15px;margin-bottom:11px}
   .res.sel{border-color:var(--accent)}
+  .rough{font-size:12.5px;color:var(--muted);border:1px dashed var(--line);
+         border-radius:999px;padding:2px 9px;white-space:nowrap}
   .rh{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:9px}
   .rh h2{font-size:17px;margin:0;font-weight:600;display:flex;align-items:center;gap:8px}
   .sw{width:11px;height:11px;border-radius:50%;flex:none}
@@ -145,6 +147,9 @@
   summary{cursor:pointer;font-size:14px;color:var(--muted)}
   .set{margin-top:12px;display:grid;gap:12px}
   .set label{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
+  .set .check{display:flex;align-items:center;gap:9px;font-size:15px;color:var(--ink);cursor:pointer}
+  .set .check input{width:auto;margin:0}
+  .set .hint{font-size:12.5px;color:var(--muted);margin:6px 0 0 27px;line-height:1.45}
   .set input{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;
              background:var(--bg);color:var(--ink)}
   .note{font-size:13px;color:var(--muted);margin-top:18px;line-height:1.55}
@@ -157,6 +162,15 @@
     <div>
       <label>Час на тръгване (за сметката на слънцето)</label>
       <input type="datetime-local" id="depart">
+    </div>
+    <div>
+      <label class="check">
+        <input type="checkbox" id="smallroads">
+        Търси и по малките пътища и коловозите
+      </label>
+      <p class="hint">За места, докъдето асфалтът не стига — плаж, язовир, хижа.
+      Тези редове идват от друг маршрутизатор, без трафик, затова времената им
+      не се сравняват с останалите.</p>
     </div>
     <div>
       <label>Начална точка</label>
@@ -353,7 +367,8 @@ async function run(){
   try{
     const r=await fetch(API,{method:"POST",headers:{"content-type":"application/json"},
       body:JSON.stringify({from:asPlace(START), to:asPlace(DEST), through:asPlace(VIA),
-                           departure:new Date($("depart").value||Date.now()).toISOString()})});
+                           departure:new Date($("depart").value||Date.now()).toISOString(),
+                           small_roads:$("smallroads").checked})});
     const body=await r.json();
     if(!r.ok || body.error) throw new Error(body.error||`сървърът отговори с ${r.status}`);
     DATA=body; SEL=0;
@@ -382,9 +397,13 @@ function render(){
   </div>`;
   const housenumber=/\d/.test(DATA.to.query||"");
   $("results").innerHTML=list.map((c,i)=>{
-    const delta=c.minutesSlowerThanFastest===0
-      ? '<span class="best">най-бърз</span>'
-      : `<span class="plus">+${c.minutesSlowerThanFastest} мин</span>`;
+    /* The small-road rows are timed by another router without traffic, so
+       "+40 мин" against the fastest would compare two different clocks. */
+    const delta=c.smallRoads
+      ? '<span class="rough">малки пътища</span>'
+      : c.minutesSlowerThanFastest===0
+        ? '<span class="best">най-бърз</span>'
+        : `<span class="plus">+${c.minutesSlowerThanFastest} мин</span>`;
     return `<div class="res ${i===SEL?"sel":""}" data-i="${i}">
       <div class="rh">
         <h2><span class="sw" style="background:${c.color}"></span>${c.label}</h2>
@@ -436,6 +455,13 @@ function drawMap(){
   /* The sun depends on the hour, and so now does the traffic, so a new
      time means asking again rather than recomputing here. */
   $("depart").addEventListener("change",()=>{ if(DATA) run(); });
+  /* The small roads come from another service and cost a wait, so the
+     choice is remembered rather than re-ticked on every trip. */
+  $("smallroads").checked = store.get("smallroads", false);
+  $("smallroads").addEventListener("change",()=>{
+    store.set("smallroads", $("smallroads").checked);
+    if(DATA) run();
+  });
   renderRecent();
   locate();
 })();

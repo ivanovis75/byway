@@ -168,8 +168,13 @@ async function routeWithGoogle(waypoints, key, departure, alternatives = false) 
   });
 }
 
-/** Google's encoded polyline format into [lat, lon] pairs. */
-function decodePolyline(encoded) {
+/**
+ * The encoded polyline format into [lat, lon] pairs.
+ *
+ * `scale` is what the integers are divided by: Google writes five decimal
+ * places, Valhalla six, and the same reader serves both.
+ */
+export function decodePolyline(encoded, scale = 1e5) {
   const points = [];
   let index = 0;
   let lat = 0;
@@ -195,7 +200,7 @@ function decodePolyline(encoded) {
     } while (byte >= 0x20);
     lon += result & 1 ? ~(result >> 1) : result >> 1;
 
-    points.push([lat / 1e5, lon / 1e5]);
+    points.push([lat / scale, lon / scale]);
   }
   return points;
 }

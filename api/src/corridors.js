@@ -11,6 +11,7 @@ import { TOWNS, PASSES, namingRank } from "./towns.js";
 import { distanceKm, bearing, curviness, overlap, cumulativeKm, resample } from "./geo.js";
 import { glarePercent } from "./sun.js";
 import { route, routeAlternatives } from "./routing.js";
+import { smallRoadRoutes } from "./valhalla.js";
 
 /* How far off the straight line a town may sit and still be worth trying. */
 const DEFAULT_SEARCH_WIDTH_KM = 70;
@@ -40,6 +41,17 @@ const ROUTING_CONCURRENCY = 6;
 /* At most this many corridors come back. A paper map shows every road it
    has; cut the list to three or four and the tool stops being a map. */
 const MAX_CORRIDORS = 10;
+/* Small-road corridors are counted separately and listed after the rest:
+   their times come from another router, on another clock. */
+const MAX_SMALL_ROAD_CORRIDORS = 3;
+/* How many approaches to the destination are tried on the small roads.
+   The Valhalla instance is a courtesy service, so this stays low. */
+const MAX_SMALL_ROAD_JOBS = 6;
+/* A village this far from the destination is one of the ways in. Closer
+   than the minimum and it is the destination's own street; further than
+   the maximum and it is just a town on the way. */
+const APPROACH_MIN_KM = 2;
+const APPROACH_MAX_KM = 20;
 /* The first few picks are the towns closest to the straight line — the
    near-identical variations people expect to see. The rest are chosen
    for distance from each other, because that is where the genuinely
@@ -329,7 +341,7 @@ function nearestOn(line, point) {
  * `through` is a place the driver insists on; its corridor is always kept,
  * even when it resembles another, because it was asked for by name.
  */
-export async function findCorridors({ from, to, through = null, departure = new Date(), searchWidthKm = DEFAULT_SEARCH_WIDTH_KM, googleKey = null }) {
+export async function findCorridors({ from, to, through = null, departure = new Date(), searchWidthKm = DEFAULT_SEARCH_WIDTH_KM, googleKey = null, smallRoads = false }) {
   const jobs = [];
   if (through) jobs.push({ via: [through], pinned: true });
   for (const town of candidateTowns(from.point, to.point, searchWidthKm)) {
@@ -392,6 +404,50 @@ export async function findCorridors({ from, to, through = null, departure = new 
   }
   kept.sort((a, b) => a.seconds - b.seconds);
 
+  /* Asked for, never volunteered: these come from a different router on a
+     different clock, so they are appended rather than sorted in among the
+     others, and the answer says where they come from. */
+  if (smallRoads) {
+    /* Direct, and through each village that sits near the destination.
+       Those are the approaches, and they are the whole point: the ways to
+       Karadere are from Byala, from Goritsa, from Shkorpilovtsi, and the
+       coastal track only appears once the route is made to come from that
+       side. The main router's own candidates are no use here — a village
+       five kilometres from the beach is too close to anchor an ordinary
+       corridor, which is exactly why it anchors this one. */
+    const approaches = Object.entries(TOWNS)
+      .map(([name, point]) => ({ name, point, away: distanceKm(point, to.point) }))
+      .filter((p) => p.away >= APPROACH_MIN_KM && p.away <= APPROACH_MAX_KM)
+      .sort((a, b) => a.away - b.away)
+      .slice(0, MAX_SMALL_ROAD_JOBS);
+
+    const trips = [[from.point, to.point]].concat(
+      approaches.map((p) => [from.point, p.point, to.point])
+    );
+
+    const found = [];
+    for (let i = 0; i < trips.length; i += ROUTING_CONCURRENCY) {
+      const results = await Promise.allSettled(
+        trips.slice(i, i + ROUTING_CONCURRENCY).map(smallRoadRoutes)
+      );
+      for (const result of results) {
+        if (result.status === "fulfilled") found.push(...result.value);
+        /* One router being down is no reason to lose the rest of the
+           answer, so a failure here is noted and the rest goes on. */
+        else failures.push(`малките пътища: ${result.reason.message}`);
+      }
+    }
+
+    found.sort((a, b) => a.seconds - b.seconds);
+    let added = 0;
+    for (const candidate of found) {
+      if (added === MAX_SMALL_ROAD_CORRIDORS) break;
+      if (kept.some((k) => overlap(candidate.points, k.points) > SAME_ROAD_SHARE)) continue;
+      kept.push({ ...candidate, via: [], pinned: false, smallRoads: true });
+      added++;
+    }
+  }
+
   const extraPlaces = through ? { [through.name]: through.point } : {};
   for (const corridor of kept) {
     corridor.passed = townsPassed(corridor.points, extraPlaces);
@@ -423,7 +479,7 @@ export async function findCorridors({ from, to, through = null, departure = new 
     }
     seen.set(label, corridor);
     named.push({ corridor, label });
-    if (named.length === MAX_CORRIDORS) break;
+    if (named.filter((n) => !n.corridor.smallRoads).length === MAX_CORRIDORS) break;
   }
 
   return named.map(({ corridor, label }) => ({
@@ -434,6 +490,7 @@ export async function findCorridors({ from, to, through = null, departure = new 
     curvinessDegPerKm: Math.round(curviness(corridor.points)),
     sunInEyesPercent: Math.round(glarePercent(corridor.points, corridor.segmentSeconds, departure)),
     via: corridor.via.map((v) => v.name),
+    smallRoads: Boolean(corridor.smallRoads),
     /* Only the fastest is left unpinned: it is the router's own answer to
        the question Google Maps will ask anyway, so it needs no steering,
        and without stops the map still offers its alternatives to look at.
