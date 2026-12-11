@@ -281,7 +281,7 @@ export async function findCorridors({ from, to, through = null, departure = new 
      the driver anyway. */
   try {
     for (const found of await routeAlternatives(from.point, to.point, { googleKey, departure })) {
-      measured.push({ ...found, via: [], pinned: false });
+      measured.push({ ...found, via: [], pinned: false, fromRouter: true });
     }
   } catch (error) {
     failures.push(`директно: ${error.message}`);
@@ -319,7 +319,12 @@ export async function findCorridors({ from, to, through = null, departure = new 
   const kept = worthShowing.filter((m) => m.pinned);
   for (const candidate of worthShowing) {
     if (candidate.pinned) continue;
-    if (kept.some((k) => overlap(candidate.points, k.points) > SAME_ROAD_SHARE)) continue;
+    /* The overlap test is a guess about routes we invented by forcing a
+       town. The router's own alternatives are not guesses — it offers
+       them because it judges them different, and they are the ones the
+       driver will see in Google Maps. Keep them. */
+    if (!candidate.fromRouter &&
+        kept.some((k) => overlap(candidate.points, k.points) > SAME_ROAD_SHARE)) continue;
     kept.push(candidate);
   }
   kept.sort((a, b) => a.seconds - b.seconds);
