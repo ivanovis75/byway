@@ -365,14 +365,17 @@ export async function findCorridors({ from, to, through = null, departure = new 
     curvinessDegPerKm: Math.round(curviness(corridor.points)),
     sunInEyesPercent: Math.round(glarePercent(corridor.points, corridor.segmentSeconds, departure)),
     via: corridor.via.map((v) => v.name),
-    /* The corridor that was not steered through any town is left unpinned:
-       it is the router's own answer to the same question Google Maps will
-       ask, so it needs no steering, and without stops the map still offers
-       its alternatives to look at. */
+    /* Only the fastest is left unpinned: it is the router's own answer to
+       the question Google Maps will ask anyway, so it needs no steering,
+       and without stops the map still offers its alternatives to look at.
+       Everything else is pinned, the router's own alternatives included —
+       they have no forced town, and leaving them unpinned gave the first
+       three rows of Razgrad-Kavarna the same link, so tapping any of them
+       drove the same road. */
     googleMapsUrl: googleMapsLink(
       from,
       to,
-      corridor.via.length ? pinPoints(corridor.points, quickest) : []
+      corridor.points === quickest ? [] : pinPoints(corridor.points, quickest)
     ),
     source: corridor.source,
     points: corridor.points,
