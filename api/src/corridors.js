@@ -17,6 +17,13 @@ import { smallRoadRoutes } from "./valhalla.js";
 const DEFAULT_SEARCH_WIDTH_KM = 70;
 /* A town that makes the trip half as long again is a different journey. */
 const MAX_DETOUR_FACTOR = 1.45;
+/* A share alone is the wrong measure on a short trip. Maksim Gorki to
+   Cape Chirakman is two kilometres as the crow flies, so the beautiful
+   road round through Bozhurets scores 3.75 and was thrown away before it
+   was ever measured — while in minutes it costs twenty. Whichever is the
+   more generous wins, so the share governs long drives and these
+   kilometres govern short ones. */
+const MAX_DETOUR_KM = 15;
 /* Towns closer than this to either end do not define a corridor — they
    are on the way out of town whatever road you take. A share of the trip
    as well, because twelve kilometres from each end of a fifteen-kilometre
@@ -70,7 +77,8 @@ function candidateTowns(from, to, searchWidthKm) {
     const viaFrom = distanceKm(from, point);
     const viaTo = distanceKm(point, to);
     if (viaFrom < margin || viaTo < margin) continue;
-    if ((viaFrom + viaTo) / direct > MAX_DETOUR_FACTOR) continue;
+    const allowed = Math.max(direct * MAX_DETOUR_FACTOR, direct + MAX_DETOUR_KM);
+    if (viaFrom + viaTo > allowed) continue;
 
     const offLine = (viaFrom + viaTo - direct) / 2;
     if (offLine > searchWidthKm) continue;
@@ -485,9 +493,18 @@ export async function findCorridors({ from, to, through = null, departure = new 
   for (const corridor of kept) {
     let label = nameCorridor(corridor.passed, shared, corridor.via.map((v) => v.name));
     if (seen.has(label)) {
+      /* Dropping the corridor was the wrong answer to a name clash: it is
+         a different road, and the list exists to show different roads.
+         Sofia-Varna came back with one corridor out of nine because the
+         rest collided on a name. So try a better name, then a plainer
+         one, and failing both say how long it is — never say nothing. */
       const renamed = distinguishingName(corridor, seen.get(label), ends);
-      if (!renamed || seen.has(renamed)) continue;
-      label = renamed;
+      for (const attempt of [renamed, `${renamed || label}, ${Math.round(corridor.km)} км`]) {
+        if (!attempt || seen.has(attempt)) continue;
+        label = attempt;
+        break;
+      }
+      if (seen.has(label)) label = `${label}, ${Math.round(corridor.seconds / 60)} мин`;
     }
     seen.set(label, corridor);
     named.push({ corridor, label });

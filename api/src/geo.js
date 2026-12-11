@@ -88,7 +88,15 @@ function gridCells(points, cell, step) {
 }
 
 /**
- * Share of the shorter route that runs along the longer one, 0..1.
+ * Share of the longer route that is already covered by the other, 0..1.
+ *
+ * The question a corridor list has to answer is "does this bring road the
+ * driver has not been offered yet", and that is a share of the new route,
+ * not of the old one. Measured the other way round, every loop looks like
+ * a repeat: the four kilometres from Kavarna down to Cape Chirakman lie
+ * inside the fourteen-kilometre way round through Bozhurets, so the
+ * beautiful road scored a hundred per cent and was dropped.
+ *
  * `fine` measures at walking scale instead of driving scale.
  */
 export function overlap(a, b, fine = false) {
@@ -98,7 +106,7 @@ export function overlap(a, b, fine = false) {
   const cellsB = gridCells(b, cell, step);
   let shared = 0;
   for (const cell of cellsA) if (cellsB.has(cell)) shared++;
-  return shared / Math.max(1, Math.min(cellsA.size, cellsB.size));
+  return shared / Math.max(1, cellsA.size, cellsB.size);
 }
 
 /** Cumulative distance at each point of a polyline. */
