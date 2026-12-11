@@ -146,3 +146,41 @@ export async function findPlace(query) {
   const places = await findPlaces(query);
   return places[0] || null;
 }
+
+/* 43.4125, 28.3583 — a plain pair, as a map's "copy coordinates" gives. */
+const DECIMAL_PAIR = /^\s*(-?\d{1,3}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/;
+/* 43°24'45.0"N 28°21'30.0"E — what Google Maps shows and people paste. */
+const DEGREES_PAIR = new RegExp(
+  "^\\s*(\\d{1,3})[°\\s]+(\\d{1,2})['′\\s]+([\\d.]+)[\"″\\s]*([NSns])" +
+  "[,\\s]+(\\d{1,3})[°\\s]+(\\d{1,2})['′\\s]+([\\d.]+)[\"″\\s]*([EWew])\\s*$"
+);
+
+/**
+ * A written pair of coordinates, or null when the text is a name.
+ *
+ * Without this, "43.4125,28.3583" went to the place search, which found a
+ * street called Каварна and answered with that — the right spot by luck
+ * and the wrong name on the screen.
+ */
+export function parseCoordinates(text) {
+  const decimal = DECIMAL_PAIR.exec(text);
+  if (decimal) {
+    const lat = Number(decimal[1]);
+    const lon = Number(decimal[2]);
+    return inRange(lat, lon) ? [lat, lon] : null;
+  }
+
+  const degrees = DEGREES_PAIR.exec(text);
+  if (!degrees) return null;
+  const toDecimal = (d, m, sec, hemisphere) => {
+    const value = Number(d) + Number(m) / 60 + Number(sec) / 3600;
+    return /[SsWw]/.test(hemisphere) ? -value : value;
+  };
+  const lat = toDecimal(degrees[1], degrees[2], degrees[3], degrees[4]);
+  const lon = toDecimal(degrees[5], degrees[6], degrees[7], degrees[8]);
+  return inRange(lat, lon) ? [lat, lon] : null;
+}
+
+function inRange(lat, lon) {
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+}

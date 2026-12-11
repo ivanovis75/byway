@@ -171,6 +171,11 @@ export function pinPoints(points, reference) {
    next valley, reached by turning off at Slivnitsa — the road only comes
    within 5.7 km of it, over a ridge. */
 const PASSES_THROUGH_KM = [3, 9, 5, 3];
+/* The reach is also capped at a share of the trip. Nine kilometres is a
+   bypass on a two-hundred-kilometre drive and the next village along on a
+   four-kilometre one: Maksim Gorki to Cape Chirakman came back "през
+   Българево", after a village the road never touches. */
+const PASSES_THROUGH_SHARE = 0.15;
 const NAMING_STEP_KM = 1;
 /* Names closer together than this along the route say the same thing. */
 const MIN_NAME_SEPARATION = 0.17;
@@ -180,10 +185,12 @@ const MAX_NAMES = 3;
 const NAME_END_MARGIN = 0.06;
 /* A place this close to either end is a suburb of it, and naming a road
    after one tells the driver nothing: Sofia-Vratsa came back as "през
-   Челопечене" once villages entered the table. A share of the trip is the
-   wrong measure here — what makes a name useless is that the place is near
-   the city, not that the drive is short. */
+   Челопечене" once villages entered the table. Capped at a quarter of the
+   trip, because on a twenty-four-kilometre drive twenty kilometres from
+   each end leaves nothing at all — that drive lost the very village the
+   driver had asked to go through. */
 const NAME_MIN_FROM_ENDPOINT_KM = 20;
+const NAME_MIN_FROM_ENDPOINT_SHARE = 0.25;
 
 /** Towns the line actually goes through, in order of travel. */
 export function townsPassed(points, extraPlaces) {
@@ -195,6 +202,7 @@ export function townsPassed(points, extraPlaces) {
   const places = { ...TOWNS, ...PASSES, ...extraPlaces };
   const start = thinned[0];
   const finish = thinned[thinned.length - 1];
+  const endMargin = Math.min(NAME_MIN_FROM_ENDPOINT_KM, total * NAME_MIN_FROM_ENDPOINT_SHARE);
   const passed = [];
 
   for (const [name, point] of Object.entries(places)) {
@@ -208,16 +216,15 @@ export function townsPassed(points, extraPlaces) {
       }
     }
     const rank = namingRank(name);
-    if (nearest > PASSES_THROUGH_KM[rank]) continue;
+    if (nearest > Math.min(PASSES_THROUGH_KM[rank], total * PASSES_THROUGH_SHARE)) continue;
     const position = cum[nearestIndex] / total;
     if (position <= NAME_END_MARGIN || position >= 1 - NAME_END_MARGIN) continue;
-    /* A pass keeps its name however near the start it is: the Shipka road
-       is the Shipka road, and the pass is seventeen kilometres out of
-       Kazanlak, which the rule below would have thrown away — that drive
-       came back labelled "направо". */
-    if (rank > 0) {
-      if (distanceKm(point, start) < NAME_MIN_FROM_ENDPOINT_KM) continue;
-      if (distanceKm(point, finish) < NAME_MIN_FROM_ENDPOINT_KM) continue;
+    /* A pass keeps its name however near the start, and so does a place
+       the driver named: asking to go through Bozhurets and being told
+       "през Каварна" is the tool arguing with the request. */
+    if (rank > 0 && !(name in extraPlaces)) {
+      if (distanceKm(point, start) < endMargin) continue;
+      if (distanceKm(point, finish) < endMargin) continue;
     }
     passed.push({ name, position, rank });
   }

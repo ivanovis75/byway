@@ -5,7 +5,7 @@
  * can read aloud, plus the same facts as structured data.
  */
 
-import { findPlaces } from "./places.js";
+import { findPlaces, parseCoordinates } from "./places.js";
 import { findCorridors } from "./corridors.js";
 import { findWalks } from "./walking.js";
 import { distanceKm } from "./geo.js";
@@ -51,6 +51,13 @@ async function resolve(value, label) {
   }
   const text = String(value || "").trim();
   if (!text) throw new Error(`липсва ${label}`);
+
+  const written = parseCoordinates(text);
+  if (written) {
+    return { name: `${written[0].toFixed(5)}, ${written[1].toFixed(5)}`, point: written,
+             kind: "координати", where: "", query: "" };
+  }
+
   const places = await findPlaces(text);
   const found = places[0];
   if (!found) throw new Error(`не намерих „${text}“`);
