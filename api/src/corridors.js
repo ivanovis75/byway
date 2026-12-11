@@ -260,6 +260,47 @@ function nameCorridor(passed, shared, mustInclude) {
   return `през ${names.slice(0, -1).join(", ")} и ${names[names.length - 1]}`;
 }
 
+/* How far a place may sit from the point that tells two corridors apart
+   and still name one of them. Wider than the usual naming reach, because
+   here the choice is between a rough name and no name at all. */
+const DISTINGUISHING_REACH_KM = 15;
+
+/**
+ * Name a corridor after the place nearest to where it leaves the other.
+ *
+ * Two roads with no named place between them get the same name and the
+ * one that comes second is dropped as a repeat. Between Godech and
+ * Kalotina that is every road: the label is "направо" for all of them.
+ * So when names collide, name the corridor after what makes it different.
+ */
+function distinguishingName(corridor, rival, forbidden) {
+  const mine = resample(corridor.points, PIN_STEP_KM);
+  const theirs = resample(rival.points, PIN_STEP_KM);
+
+  let apart = -1;
+  let where = null;
+  for (const point of mine) {
+    const d = distanceToLine(point, theirs);
+    if (d > apart) {
+      apart = d;
+      where = point;
+    }
+  }
+  if (!where) return null;
+
+  let nearest = DISTINGUISHING_REACH_KM;
+  let name = null;
+  for (const [place, point] of Object.entries({ ...TOWNS, ...PASSES })) {
+    if (forbidden.has(place)) continue;
+    const d = distanceKm(point, where);
+    if (d < nearest) {
+      nearest = d;
+      name = place;
+    }
+  }
+  return name ? `през ${name}` : null;
+}
+
 /**
  * Compare the ways from `from` to `to`.
  *
@@ -342,17 +383,24 @@ export async function findCorridors({ from, to, through = null, departure = new 
 
   const fastest = kept[0].seconds;
   const quickest = kept[0].points;
+  /* ВРЕМЕННО: за да видя какво връща Google за Годеч–Калотина. Маха се. */
+  console.log(`byway: измерени ${measured.length}, задържани ${kept.length}`);
 
   /* Two corridors that end up with the same name are the same journey as
      far as the driver is concerned, whatever the geometry says. Keep the
      faster one: Burgas-Kavarna was showing "през Долни чифлик и Балчик"
      twice, at 171 and 186 km. */
-  const seen = new Set();
+  const ends = new Set([from.name, to.name]);
+  const seen = new Map();
   const named = [];
   for (const corridor of kept) {
-    const label = nameCorridor(corridor.passed, shared, corridor.via.map((v) => v.name));
-    if (seen.has(label)) continue;
-    seen.add(label);
+    let label = nameCorridor(corridor.passed, shared, corridor.via.map((v) => v.name));
+    if (seen.has(label)) {
+      const renamed = distinguishingName(corridor, seen.get(label), ends);
+      if (!renamed || seen.has(renamed)) continue;
+      label = renamed;
+    }
+    seen.set(label, corridor);
     named.push({ corridor, label });
     if (named.length === MAX_CORRIDORS) break;
   }
