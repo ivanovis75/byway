@@ -73,21 +73,29 @@ export function curviness(points) {
    a different valley apart, coarse enough to ignore lane-level detail. */
 const OVERLAP_CELL_DEG = 0.02;
 const OVERLAP_STEP_KM = 0.5;
+/* A walk is measured in the same way at a hundredth of the scale: at two
+   kilometres a cell, two different ways across one town land in the same
+   cells and read as one route. */
+const FINE_CELL_DEG = 0.0004;
+const FINE_STEP_KM = 0.02;
 
-function gridCells(points) {
+function gridCells(points, cell, step) {
   const cells = new Set();
-  for (const p of resample(points, OVERLAP_STEP_KM)) {
-    cells.add(
-      `${Math.round(p[0] / OVERLAP_CELL_DEG)}_${Math.round(p[1] / OVERLAP_CELL_DEG)}`
-    );
+  for (const p of resample(points, step)) {
+    cells.add(`${Math.round(p[0] / cell)}_${Math.round(p[1] / cell)}`);
   }
   return cells;
 }
 
-/** Share of the shorter route that runs along the longer one, 0..1. */
-export function overlap(a, b) {
-  const cellsA = gridCells(a);
-  const cellsB = gridCells(b);
+/**
+ * Share of the shorter route that runs along the longer one, 0..1.
+ * `fine` measures at walking scale instead of driving scale.
+ */
+export function overlap(a, b, fine = false) {
+  const cell = fine ? FINE_CELL_DEG : OVERLAP_CELL_DEG;
+  const step = fine ? FINE_STEP_KM : OVERLAP_STEP_KM;
+  const cellsA = gridCells(a, cell, step);
+  const cellsB = gridCells(b, cell, step);
   let shared = 0;
   for (const cell of cellsA) if (cellsB.has(cell)) shared++;
   return shared / Math.max(1, Math.min(cellsA.size, cellsB.size));

@@ -7,6 +7,7 @@
 
 import { findPlaces } from "./places.js";
 import { findCorridors } from "./corridors.js";
+import { findWalks } from "./walking.js";
 import { distanceKm } from "./geo.js";
 
 const SOFIA_OFFSET_HOURS = 2; /* Bulgaria is UTC+2; summer time shifts the
@@ -99,6 +100,23 @@ function corridorTable(corridors) {
   return lines.join("\n");
 }
 
+function walkTable(walks) {
+  return walks
+    .map((w) => {
+      /* The first way is already called "най-пряко" by its label; saying
+         it again in the comparison reads as a stutter. */
+      const longer = w.minutesLongerThanShortest === 0
+        ? ""
+        : `, +${w.minutesLongerThanShortest} мин`;
+      const climb = w.climbMetres === null ? "" : `; качване ${w.climbMetres} м`;
+      return (
+        `• ${w.label} — ${w.minutes} мин, ${w.km} км${longer}${climb}; ` +
+        `слънце в очите ${w.sunInEyesPercent}% от пътя\n  ${w.googleMapsUrl}`
+      );
+    })
+    .join("\n");
+}
+
 export const TOOLS = [
   {
     name: "find_corridors",
@@ -144,6 +162,38 @@ export const TOOLS = [
           description:
             "По желание: кога се тръгва, като „08:30“ или пълна дата и час. " +
             "Влияе само на сметката за слънцето. По подразбиране е сега.",
+        },
+      },
+      required: ["from", "to"],
+    },
+  },
+  {
+    name: "find_walk",
+    title: "Намери пътищата пеша",
+    description:
+      "Намира различните начини да се стигне пеша от едно място до друго и ги " +
+      "сравнява по време, разстояние, качване и слънце в очите. За разходка с " +
+      "цел — до плажа, до скалите, до площада — не за пътуване с кола. " +
+      "Използвай го, когато човекът каже „пеш“, „на крак“, „разходка“, или " +
+      "когато разстоянието е такова, че колата няма смисъл. " +
+      "Връща и връзка, която отваря Google Maps в пешеходен режим. " +
+      "Кръгова разходка (излизане и връщане на същото място) още не може — " +
+      "кажи го, ако поискат такава.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "Откъде — адрес, място или забележителност." },
+        to: {
+          type: "string",
+          description:
+            "Накъде — адрес, място или забележителност, например „Тюленово“ " +
+            "или „Каварна, Максим Горки 2“.",
+        },
+        departure: {
+          type: "string",
+          description:
+            "Кога се тръгва, „08:30“ или пълна дата и час. Влияе само на " +
+            "сметката за слънцето. По подразбиране е сега.",
         },
       },
       required: ["from", "to"],
@@ -207,6 +257,27 @@ const HANDLERS = {
     return {
       text: `${heading}\n\n${corridorTable(corridors)}${note}`,
       data: { from: origin, to: destination, through: waypoint, corridors: withoutGeometry },
+    };
+  },
+
+  async find_walk(args, _context = {}) {
+    const from = await resolve(args.from, "откъде");
+    const to = await resolve(args.to, "накъде");
+    const walks = await findWalks({ from, to, departure: parseDeparture(args.departure) });
+
+    /* The lines are for drawing a map; an assistant needs only the figures. */
+    const withoutGeometry = walks.map(({ points, ...rest }) => rest);
+    const heading =
+      `Пеша от ${describePlace(from)} до ${describePlace(to)} — ` +
+      `${walks.length === 1 ? "един начин" : `${walks.length} различни начина`}:`;
+    const note =
+      "\n\nВремената са за спокойно вървене. „Слънце в очите“ е делът от " +
+      "вървенето със слънце между -1° и 15° над хоризонта и до 30° встрани " +
+      "от посоката.";
+
+    return {
+      text: `${heading}\n${walkTable(walks)}${note}`,
+      data: { from, to, walks: withoutGeometry },
     };
   },
 

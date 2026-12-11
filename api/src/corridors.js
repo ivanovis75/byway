@@ -132,7 +132,7 @@ function distanceToLine(point, line) {
  * corridor is furthest from the fastest one leaves no such room, and
  * those places are also what makes it a different journey at all.
  */
-function pinPoints(points, reference) {
+export function pinPoints(points, reference) {
   const thinned = resample(points, PIN_STEP_KM);
   const referenceThinned = resample(reference, PIN_STEP_KM);
   const cum = cumulativeKm(thinned);
@@ -182,7 +182,7 @@ const NAME_END_MARGIN = 0.06;
 const NAME_MIN_FROM_ENDPOINT_KM = 20;
 
 /** Towns the line actually goes through, in order of travel. */
-function townsPassed(points, extraPlaces) {
+export function townsPassed(points, extraPlaces) {
   const thinned = resample(points, NAMING_STEP_KM);
   const cum = cumulativeKm(thinned);
   const total = cum[cum.length - 1] || 1;
@@ -509,11 +509,11 @@ export async function findCorridors({ from, to, through = null, departure = new 
 }
 
 /** A link that starts the drive in Google Maps along the corridor. */
-export function googleMapsLink(from, to, pins) {
+export function googleMapsLink(from, to, pins, travelMode = "driving") {
   const point = (p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`;
   const waypoints = pins.map(point).join("|");
   return (
-    "https://www.google.com/maps/dir/?api=1&travelmode=driving" +
+    `https://www.google.com/maps/dir/?api=1&travelmode=${travelMode}` +
     `&origin=${point(from.point)}` +
     /* A typed house number beats a point: OpenStreetMap has almost no
        house numbers in Bulgaria, Google does, so let Google resolve the
