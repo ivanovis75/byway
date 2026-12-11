@@ -7,7 +7,7 @@
  * that lie broadly between the endpoints, and then measured.
  */
 
-import { TOWNS, namingRank } from "./towns.js";
+import { TOWNS, PASSES, namingRank } from "./towns.js";
 import { distanceKm, curviness, overlap, cumulativeKm, resample } from "./geo.js";
 import { glarePercent } from "./sun.js";
 import { route } from "./routing.js";
@@ -148,7 +148,7 @@ function pinPoints(points, reference) {
    everything called the Petrohan road "през Годеч", and Godech sits in the
    next valley, reached by turning off at Slivnitsa — the road only comes
    within 5.7 km of it, over a ridge. */
-const PASSES_THROUGH_KM = [9, 5, 3];
+const PASSES_THROUGH_KM = [3, 9, 5, 3];
 const NAMING_STEP_KM = 1;
 /* Names closer together than this along the route say the same thing. */
 const MIN_NAME_SEPARATION = 0.17;
@@ -168,7 +168,9 @@ function townsPassed(points, extraPlaces) {
   const thinned = resample(points, NAMING_STEP_KM);
   const cum = cumulativeKm(thinned);
   const total = cum[cum.length - 1] || 1;
-  const places = { ...TOWNS, ...extraPlaces };
+  /* Passes join here and nowhere else: they name a road but cannot anchor
+     one, because there is no settlement to route through. */
+  const places = { ...TOWNS, ...PASSES, ...extraPlaces };
   const start = thinned[0];
   const finish = thinned[thinned.length - 1];
   const passed = [];
@@ -183,12 +185,19 @@ function townsPassed(points, extraPlaces) {
         nearestIndex = i;
       }
     }
-    if (nearest > PASSES_THROUGH_KM[namingRank(name)]) continue;
+    const rank = namingRank(name);
+    if (nearest > PASSES_THROUGH_KM[rank]) continue;
     const position = cum[nearestIndex] / total;
     if (position <= NAME_END_MARGIN || position >= 1 - NAME_END_MARGIN) continue;
-    if (distanceKm(point, start) < NAME_MIN_FROM_ENDPOINT_KM) continue;
-    if (distanceKm(point, finish) < NAME_MIN_FROM_ENDPOINT_KM) continue;
-    passed.push({ name, position, rank: namingRank(name) });
+    /* A pass keeps its name however near the start it is: the Shipka road
+       is the Shipka road, and the pass is seventeen kilometres out of
+       Kazanlak, which the rule below would have thrown away — that drive
+       came back labelled "направо". */
+    if (rank > 0) {
+      if (distanceKm(point, start) < NAME_MIN_FROM_ENDPOINT_KM) continue;
+      if (distanceKm(point, finish) < NAME_MIN_FROM_ENDPOINT_KM) continue;
+    }
+    passed.push({ name, position, rank });
   }
 
   passed.sort((a, b) => a.position - b.position);
@@ -207,7 +216,7 @@ function nameCorridor(passed, shared, mustInclude) {
      reads worse than "през Русе и Плевен", because the third name is a
      village outside Sofia that carries nothing. Keep them only when the
      road has nothing better to be named after. */
-  const better = useful.filter((p) => p.rank < 2);
+  const better = useful.filter((p) => p.rank < 3);
   if (better.length >= 2) useful = better;
 
   /* One name per stretch of the route, and where several places share a

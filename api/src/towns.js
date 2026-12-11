@@ -302,6 +302,38 @@ export const TOWNS = {
 
 
 
+
+/**
+ * Mountain passes — for naming a road, never for finding one.
+ *
+ * A pass is not a settlement, so it cannot anchor a corridor: there is
+ * nothing to route through. But it is what a driver calls the road. The
+ * Sofia-Vratsa road over the Balkan was coming back as "през Берковица и
+ * Вършец", two towns beyond the hard part, when everyone here calls it
+ * Petrohan.
+ *
+ * Coordinates are not from a gazetteer. Each was placed by routing between
+ * the two towns the pass joins and taking the nearest point of that road,
+ * so the point is on the tarmac by construction. Written-down coordinates
+ * were off by up to twelve kilometres when checked this way, which for a
+ * three-kilometre naming threshold would have meant the pass was never
+ * recognised.
+ *
+ * Only passes verified this way are listed. Vitinya, Varbishki, Dyulinski,
+ * Rozhen and Arabakonak are missing because the check could not place
+ * them, not because they do not matter.
+ */
+export const PASSES = {
+  "Петрохан": [43.1156, 23.1122],
+  "Шипка": [42.7583, 25.3238],
+  "Троянски проход": [42.7827, 24.6243],
+  "Хаинбоаз": [42.7977, 25.684],
+  "Котленски проход": [42.9299, 26.4498],
+  "Ришки проход": [42.9534, 26.9415],
+  "Айтоски проход": [42.7866, 27.2535],
+  "Предел": [41.8841, 23.3419],
+};
+
 /**
  * How good a place is as the name of a road, lower being better.
  *
@@ -315,9 +347,10 @@ export const TOWNS = {
  * So each place carries a rank, and where several sit on the same stretch
  * the best-ranked one names it:
  *
- *   0  towns a driver navigates by — the hand-written original table
- *   1  the rest of the towns
- *   2  suburbs, resorts and villages, used only when nothing else is there
+ *   0  a mountain pass — what the road is actually called
+ *   1  towns a driver navigates by — the hand-written original table
+ *   2  the rest of the towns
+ *   3  suburbs, resorts and villages, used only when nothing else is there
  */
 const BY_NAME = new Set([
   "Айтос",
@@ -456,6 +489,7 @@ const POOR_NAME = new Set([
 ]);
 
 export function namingRank(name) {
-  if (BY_NAME.has(name)) return 0;
-  return POOR_NAME.has(name) ? 2 : 1;
+  if (name in PASSES) return 0;
+  if (BY_NAME.has(name)) return 1;
+  return POOR_NAME.has(name) ? 3 : 2;
 }
