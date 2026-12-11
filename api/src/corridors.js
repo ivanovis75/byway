@@ -7,7 +7,7 @@
  * that lie broadly between the endpoints, and then measured.
  */
 
-import { TOWNS } from "./towns.js";
+import { TOWNS, namingRank } from "./towns.js";
 import { distanceKm, curviness, overlap, cumulativeKm, resample } from "./geo.js";
 import { glarePercent } from "./sun.js";
 import { route } from "./routing.js";
@@ -148,6 +148,15 @@ const NAMING_STEP_KM = 1;
 /* Names closer together than this along the route say the same thing. */
 const MIN_NAME_SEPARATION = 0.17;
 const MAX_NAMES = 3;
+/* Share of the trip at each end where a name says nothing: every corridor
+   leaves by the same streets. */
+const NAME_END_MARGIN = 0.06;
+/* A place this close to either end is a suburb of it, and naming a road
+   after one tells the driver nothing: Sofia-Vratsa came back as "през
+   Челопечене" once villages entered the table. A share of the trip is the
+   wrong measure here — what makes a name useless is that the place is near
+   the city, not that the drive is short. */
+const NAME_MIN_FROM_ENDPOINT_KM = 20;
 
 /** Towns the line actually goes through, in order of travel. */
 function townsPassed(points, extraPlaces) {
@@ -155,6 +164,8 @@ function townsPassed(points, extraPlaces) {
   const cum = cumulativeKm(thinned);
   const total = cum[cum.length - 1] || 1;
   const places = { ...TOWNS, ...extraPlaces };
+  const start = thinned[0];
+  const finish = thinned[thinned.length - 1];
   const passed = [];
 
   for (const [name, point] of Object.entries(places)) {
@@ -169,8 +180,10 @@ function townsPassed(points, extraPlaces) {
     }
     if (nearest > PASSES_THROUGH_KM) continue;
     const position = cum[nearestIndex] / total;
-    if (position <= 0.06 || position >= 0.94) continue;
-    passed.push({ name, position });
+    if (position <= NAME_END_MARGIN || position >= 1 - NAME_END_MARGIN) continue;
+    if (distanceKm(point, start) < NAME_MIN_FROM_ENDPOINT_KM) continue;
+    if (distanceKm(point, finish) < NAME_MIN_FROM_ENDPOINT_KM) continue;
+    passed.push({ name, position, rank: namingRank(name) });
   }
 
   passed.sort((a, b) => a.position - b.position);
@@ -185,10 +198,23 @@ function nameCorridor(passed, shared, mustInclude) {
   let useful = passed.filter((p) => !shared.has(p.name));
   if (!useful.length) useful = passed;
 
+  /* A suburb or a resort is a last resort: "през Русе, Плевен и Бухово"
+     reads worse than "през Русе и Плевен", because the third name is a
+     village outside Sofia that carries nothing. Keep them only when the
+     road has nothing better to be named after. */
+  const better = useful.filter((p) => p.rank < 2);
+  if (better.length >= 2) useful = better;
+
+  /* One name per stretch of the route, and where several places share a
+     stretch, the one a driver would actually name. */
   const spread = [];
   for (const place of useful) {
     const last = spread[spread.length - 1];
-    if (!last || place.position - last.position > MIN_NAME_SEPARATION) spread.push(place);
+    if (!last || place.position - last.position > MIN_NAME_SEPARATION) {
+      spread.push(place);
+    } else if (place.rank < last.rank) {
+      spread[spread.length - 1] = place;
+    }
   }
   for (const name of mustInclude) {
     if (spread.some((p) => p.name === name)) continue;
