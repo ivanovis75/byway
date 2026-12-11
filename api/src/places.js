@@ -127,11 +127,17 @@ export async function findPlaces(query) {
   const cleaned = cleanQuery(query);
   const local = matchingTowns(cleaned);
 
+  /* An empty answer counted as success, so the fallback never ran:
+     Nominatim knows "Технически университет София" and not the same name
+     with a dash, Photon the other way round, and the tool said it had
+     never heard of the place. Nothing found is a reason to ask the next
+     one, not a reason to stop. */
   const failures = [];
   for (const search of [searchNominatim, searchPhoton]) {
     try {
       const remote = await search(cleaned);
-      return local.concat(dedupe(remote, local)).slice(0, 8);
+      const found = local.concat(dedupe(remote, local)).slice(0, 8);
+      if (found.length) return found;
     } catch (error) {
       failures.push(error.message);
     }
