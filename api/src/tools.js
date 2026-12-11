@@ -5,8 +5,9 @@
  * can read aloud, plus the same facts as structured data.
  */
 
-import { findPlace, findPlaces } from "./places.js";
+import { findPlaces } from "./places.js";
 import { findCorridors } from "./corridors.js";
+import { distanceKm } from "./geo.js";
 
 const SOFIA_OFFSET_HOURS = 2; /* Bulgaria is UTC+2; summer time shifts the
                                  sun figures by an hour, which matters less
@@ -33,6 +34,10 @@ function parseDeparture(text) {
  * A place may arrive as words to look up, or as a point the caller already
  * resolved (the page knows where the phone is; there is nothing to search).
  */
+/* Two finds of the same name further apart than this are two places, not
+   one place located twice. */
+const SAME_PLACE_KM = 25;
+
 async function resolve(value, label) {
   if (value && typeof value === "object" && Number.isFinite(value.lat)) {
     return {
@@ -45,8 +50,26 @@ async function resolve(value, label) {
   }
   const text = String(value || "").trim();
   if (!text) throw new Error(`липсва ${label}`);
-  const found = await findPlace(text);
+  const places = await findPlaces(text);
+  const found = places[0];
   if (!found) throw new Error(`не намерих „${text}“`);
+
+  /* Two places of the same name, far apart, used to be settled by taking
+     whichever the search listed first. "Карадере" is both a beach on the
+     coast and a place near Shishkovitsa, 150 km inland, and the drive
+     came back 170 km in the wrong direction without a word. Ask instead. */
+  const twin = places
+    .slice(1)
+    .find((p) => p.name === found.name && distanceKm(p.point, found.point) > SAME_PLACE_KM);
+  if (twin) {
+    const where = (p) => (p.where ? `${p.where} (${p.point[0].toFixed(4)}, ${p.point[1].toFixed(4)})`
+                                  : `${p.point[0].toFixed(4)}, ${p.point[1].toFixed(4)}`);
+    throw new Error(
+      `„${text}“ е на две места: ${where(found)} и ${where(twin)}. ` +
+      `Кажи кое от двете, или подай координати.`
+    );
+  }
+
   found.query = text;
   return found;
 }
