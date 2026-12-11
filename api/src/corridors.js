@@ -8,7 +8,7 @@
  */
 
 import { TOWNS, PASSES, namingRank } from "./towns.js";
-import { distanceKm, curviness, overlap, cumulativeKm, resample } from "./geo.js";
+import { distanceKm, bearing, curviness, overlap, cumulativeKm, resample } from "./geo.js";
 import { glarePercent } from "./sun.js";
 import { route, routeAlternatives } from "./routing.js";
 
@@ -260,10 +260,11 @@ function nameCorridor(passed, shared, mustInclude) {
   return `през ${names.slice(0, -1).join(", ")} и ${names[names.length - 1]}`;
 }
 
-/* How far a place may sit from the point that tells two corridors apart
-   and still name one of them. Wider than the usual naming reach, because
-   here the choice is between a rough name and no name at all. */
-const DISTINGUISHING_REACH_KM = 15;
+/* Where a corridor has no place of its own to be named after, say which
+   way it goes instead. Honest and still tells the two apart. */
+const COMPASS = [
+  [45, "северния"], [135, "източния"], [225, "южния"], [315, "западния"],
+];
 
 /**
  * Name a corridor after the place nearest to where it leaves the other.
@@ -288,17 +289,38 @@ function distinguishingName(corridor, rival, forbidden) {
   }
   if (!where) return null;
 
-  let nearest = DISTINGUISHING_REACH_KM;
+  /* The same reach as ordinary naming. A wider one put "през Петрохан" on
+     a road between Godech and Kalotina, because the pass happens to lie
+     twelve kilometres away — the road never goes near it. */
+  let nearest = Infinity;
   let name = null;
   for (const [place, point] of Object.entries({ ...TOWNS, ...PASSES })) {
     if (forbidden.has(place)) continue;
     const d = distanceKm(point, where);
-    if (d < nearest) {
+    if (d < nearest && d <= PASSES_THROUGH_KM[namingRank(place)]) {
       nearest = d;
       name = place;
     }
   }
-  return name ? `през ${name}` : null;
+  if (name) return `през ${name}`;
+
+  const heading = (bearing(nearestOn(theirs, where), where) + 360) % 360;
+  const side = COMPASS.find(([limit]) => heading < limit) || COMPASS[0];
+  return `по ${side[1]} път`;
+}
+
+/** The point of `line` closest to `point`. */
+function nearestOn(line, point) {
+  let best = line[0];
+  let nearest = Infinity;
+  for (const other of line) {
+    const d = distanceKm(point, other);
+    if (d < nearest) {
+      nearest = d;
+      best = other;
+    }
+  }
+  return best;
 }
 
 /**
@@ -406,8 +428,6 @@ export async function findCorridors({ from, to, through = null, departure = new 
 
   return named.map(({ corridor, label }) => ({
     label,
-    /* ВРЕМЕННО, за да видя какво връща Google за Годеч–Калотина. Маха се. */
-    debugMeasured: measured.length,
     km: Math.round(corridor.km),
     minutes: Math.round(corridor.seconds / 60),
     minutesSlowerThanFastest: Math.round((corridor.seconds - fastest) / 60),
