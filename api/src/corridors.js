@@ -142,8 +142,13 @@ function pinPoints(points, reference) {
   return pins.map((p) => p.point);
 }
 
-/* A town counts as "passed" when the line comes this close. */
-const PASSES_THROUGH_KM = 9;
+/* How close the line must come for a place to count as passed, by naming
+   rank. A city is named from further off because its ring road is still
+   "през Варна"; a small town has to be driven through. Nine kilometres for
+   everything called the Petrohan road "през Годеч", and Godech sits in the
+   next valley, reached by turning off at Slivnitsa — the road only comes
+   within 5.7 km of it, over a ridge. */
+const PASSES_THROUGH_KM = [9, 5, 3];
 const NAMING_STEP_KM = 1;
 /* Names closer together than this along the route say the same thing. */
 const MIN_NAME_SEPARATION = 0.17;
@@ -178,7 +183,7 @@ function townsPassed(points, extraPlaces) {
         nearestIndex = i;
       }
     }
-    if (nearest > PASSES_THROUGH_KM) continue;
+    if (nearest > PASSES_THROUGH_KM[namingRank(name)]) continue;
     const position = cum[nearestIndex] / total;
     if (position <= NAME_END_MARGIN || position >= 1 - NAME_END_MARGIN) continue;
     if (distanceKm(point, start) < NAME_MIN_FROM_ENDPOINT_KM) continue;
