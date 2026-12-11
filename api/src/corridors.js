@@ -383,8 +383,7 @@ export async function findCorridors({ from, to, through = null, departure = new 
 
   const fastest = kept[0].seconds;
   const quickest = kept[0].points;
-  /* ВРЕМЕННО: за да видя какво връща Google за Годеч–Калотина. Маха се. */
-  console.log(`byway: измерени ${measured.length}, задържани ${kept.length}`);
+
 
   /* Two corridors that end up with the same name are the same journey as
      far as the driver is concerned, whatever the geometry says. Keep the
@@ -407,6 +406,8 @@ export async function findCorridors({ from, to, through = null, departure = new 
 
   return named.map(({ corridor, label }) => ({
     label,
+    /* ВРЕМЕННО, за да видя какво връща Google за Годеч–Калотина. Маха се. */
+    debugMeasured: measured.length,
     km: Math.round(corridor.km),
     minutes: Math.round(corridor.seconds / 60),
     minutesSlowerThanFastest: Math.round((corridor.seconds - fastest) / 60),
