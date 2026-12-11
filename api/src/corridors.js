@@ -103,9 +103,11 @@ function candidateTowns(from, to, searchWidthKm) {
    opened in a mobile browser (nine elsewhere). The phone is the case that
    matters here. */
 const PIN_POINTS = 3;
-/* Thinning before the pinning search: fine enough to land on the right
-   road, coarse enough not to compare every metre against every metre. */
-const PIN_STEP_KM = 5;
+/* Points looked at when choosing where to pin. A fixed step in kilometres
+   does not work: five kilometres is right for a two-hundred-kilometre
+   drive and leaves a two-kilometre walk with nothing to choose from, so
+   every route got the same link. A count works at both scales. */
+const PIN_SAMPLES = 40;
 /* Pins are kept away from the ends, where every corridor shares the road
    and a pin would only add a stop. */
 const PIN_MARGIN = 0.08;
@@ -133,8 +135,10 @@ function distanceToLine(point, line) {
  * those places are also what makes it a different journey at all.
  */
 export function pinPoints(points, reference) {
-  const thinned = resample(points, PIN_STEP_KM);
-  const referenceThinned = resample(reference, PIN_STEP_KM);
+  const length = cumulativeKm(points).pop() || 0;
+  const step = Math.max(length / PIN_SAMPLES, 1e-3);
+  const thinned = resample(points, step);
+  const referenceThinned = resample(reference, step);
   const cum = cumulativeKm(thinned);
   const total = cum[cum.length - 1] || 1;
 
@@ -287,8 +291,9 @@ const COMPASS = [
  * So when names collide, name the corridor after what makes it different.
  */
 function distinguishingName(corridor, rival, forbidden) {
-  const mine = resample(corridor.points, PIN_STEP_KM);
-  const theirs = resample(rival.points, PIN_STEP_KM);
+  const step = Math.max((cumulativeKm(corridor.points).pop() || 0) / PIN_SAMPLES, 1e-3);
+  const mine = resample(corridor.points, step);
+  const theirs = resample(rival.points, step);
 
   let apart = -1;
   let where = null;
