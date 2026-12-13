@@ -278,7 +278,10 @@ function locate(){
          $("startsugg").innerHTML="";
          $("fromline").innerHTML='Тръгвам оттам, където си сега. <button id="again">намери ме пак</button>';
          $("again").onclick=locate; check();
-         showMe(ll); describeMe(ll); },
+         showMe(ll); describeMe(ll);
+         /* Arriving from a link that named only the destination: the trip
+            is complete the moment the phone says where it is. */
+         if(DEST&&!DATA) run(); },
     e=>{ $("fromline").innerHTML='Местоположението е отказано — напиши откъде тръгваш. <button id="again">опитай пак</button>';
          $("again").onclick=locate; check(); },
     {enableHighAccuracy:true,timeout:8000,maximumAge:120000});
@@ -326,19 +329,12 @@ function askClaude(where){
 }
 
 function handToClaude(question){
-  /* The share sheet is only the right path where Claude is in it. On a
-     phone it is; on a Mac the same sheet opens with Mail, Messages and
-     Notes and no Claude at all, so the button led nowhere. A touch-first
-     device is the honest test — Chrome on a desktop supports sharing just
-     as well, which is exactly how this was missed. */
-  const phone = navigator.share && window.matchMedia("(pointer: coarse)").matches;
-  if(phone){
-    navigator.share({text:question}).catch(()=>{});
-    return;
-  }
-  /* Elsewhere the question travels in the address, and into the clipboard
-     as well: if the box opens empty, one paste finishes the job instead
-     of retyping the street. */
+  /* A link, not the share sheet. Sharing made the phone ask which
+     application every single time, for something that always goes to the
+     same place; a claude.ai link opens the app directly when it is
+     installed and the browser when it is not.
+     The clipboard is the safety net: if the box opens empty, one paste
+     finishes the job instead of retyping the sentence. */
   navigator.clipboard?.writeText(question).catch(()=>{});
   window.open("https://claude.ai/new?q="+encodeURIComponent(question),"_blank","noopener");
 }
@@ -597,12 +593,18 @@ function readLink(){
 
   if(from){ START=from; $("start").value=from.name; syncField($("start"));
             $("fromline").textContent="Тръгвам от "+from.name; }
+  /* A sentence that says only where to is a sentence about going from
+     here: "до Разград" came back with a street guessed for the start,
+     which is both wrong and worse than the location the phone knows. */
+  else locate();
   if(to){ DEST=to; $("dest").value=to.name; syncField($("dest")); }
   if(via){ VIA=via; $("via").value=via.name; syncField($("via")); }
   if(p.get("depart")) $("depart").value=p.get("depart");
   if(p.get("small")==="1"){ $("smallroads").checked=true; }
 
   check();
+  /* With no start in the link the routes wait for the phone to answer
+     where it is; locate() runs them once it knows. */
   if(START&&DEST) run();
   return true;
 }
