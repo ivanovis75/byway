@@ -210,3 +210,67 @@ export function parseCoordinates(text) {
 function inRange(lat, lon) {
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
 }
+
+/**
+ * What is at a point: the address, and the named thing standing on it.
+ *
+ * For the question that prompted this — sitting in a bar and wanting to
+ * know what the place is — the useful answer is the name over the door
+ * and the street, not coordinates. The reverse lookup returns the nearest
+ * object, which inside a building is usually that building.
+ */
+export async function describePoint([lat, lon]) {
+  const failures = [];
+  for (const look of [reverseNominatim, reversePhoton]) {
+    try {
+      const found = await look(lat, lon);
+      if (found) return found;
+    } catch (error) {
+      failures.push(error.message);
+    }
+  }
+  throw new Error(`не разбрах какво има там (${failures.join("; ") || "няма отговор"})`);
+}
+
+async function reverseNominatim(lat, lon) {
+  const url =
+    "https://nominatim.openstreetmap.org/reverse" +
+    `?format=jsonv2&zoom=18&accept-language=bg&lat=${lat}&lon=${lon}`;
+  const response = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+  if (!response.ok) throw new Error(`Nominatim ${response.status}`);
+  const row = await response.json();
+  if (!row || row.error) return null;
+
+  const a = row.address || {};
+  const street = [a.road, a.house_number].filter(Boolean).join(" ");
+  const settlement = a.city || a.town || a.village || a.hamlet || a.municipality || "";
+  return {
+    name: row.name || "",
+    kind: TYPE_LABELS[row.addresstype] || TYPE_LABELS[row.type] || "",
+    street,
+    settlement,
+    region: a.state || "",
+    point: [lat, lon],
+    source: "Nominatim",
+  };
+}
+
+async function reversePhoton(lat, lon) {
+  const response = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}`, {
+    headers: { "User-Agent": USER_AGENT },
+  });
+  if (!response.ok) throw new Error(`Photon ${response.status}`);
+  const data = await response.json();
+  const f = data.features?.[0];
+  if (!f) return null;
+  const p = f.properties || {};
+  return {
+    name: p.name || "",
+    kind: TYPE_LABELS[p.osm_value] || "",
+    street: [p.street, p.housenumber].filter(Boolean).join(" "),
+    settlement: p.city || p.town || p.village || p.district || "",
+    region: p.state || "",
+    point: [lat, lon],
+    source: "Photon",
+  };
+}

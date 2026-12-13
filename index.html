@@ -141,6 +141,11 @@
 <div id="results"></div>
 
 <style>
+  .hereline{display:none;font-size:14px;color:var(--ink);margin-top:10px;line-height:1.5}
+  .hereline.on{display:block}
+  .hereline .muted{color:var(--muted);font-size:12.5px}
+  .hereline button{margin-left:6px;font-size:12.5px;padding:3px 9px;border:1px solid var(--line);
+                   border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
   #map{height:300px;border-radius:14px;border:1px solid var(--line);margin-top:6px;display:none}
   #map.on{display:block}
   details{margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
@@ -154,6 +159,7 @@
              background:var(--bg);color:var(--ink)}
   .note{font-size:13px;color:var(--muted);margin-top:18px;line-height:1.55}
 </style>
+<div id="hereline" class="hereline"></div>
 <div id="map"></div>
 
 <details>
@@ -250,22 +256,50 @@ function cleanQuery(q){
           .replace(/\s{2,}/g," ").trim();
 }
 
-let START=null, DEST=null, VIA=null, DATA=null, SEL=0, map=null, layers=[];
+let START=null, DEST=null, VIA=null, DATA=null, SEL=0, map=null, layers=[], ME=null;
 
 function locate(){
   if(!navigator.geolocation){ $("fromline").textContent="Браузърът не дава местоположение — напиши откъде тръгваш."; return; }
   $("fromline").textContent="Търся къде си…";
   navigator.geolocation.getCurrentPosition(
-    p=>{ START={name:"моето местоположение",ll:[p.coords.latitude,p.coords.longitude]};
+    p=>{ const ll=[p.coords.latitude,p.coords.longitude];
+         START={name:"моето местоположение",ll};
          $("start").value="моето местоположение"; syncField($("start"));
          $("startsugg").innerHTML="";
          $("fromline").innerHTML='Тръгвам оттам, където си сега. <button id="again">намери ме пак</button>';
-         $("again").onclick=locate; check(); },
+         $("again").onclick=locate; check();
+         showMe(ll); describeMe(ll); },
     e=>{ $("fromline").innerHTML='Местоположението е отказано — напиши откъде тръгваш. <button id="again">опитай пак</button>';
          $("again").onclick=locate; check(); },
     {enableHighAccuracy:true,timeout:8000,maximumAge:120000});
 }
 function check(){ $("go").disabled = !(START && DEST); }
+
+/* What is at the spot, in words. Coordinates tell you nothing when you
+   are standing in a bar and want to know which bar. */
+async function describeMe(ll){
+  const line=$("hereline");
+  line.className="hereline on";
+  line.textContent="Проверявам къде е това…";
+  try{
+    const r=await fetch(API.replace("/corridors","/where"),{method:"POST",
+      headers:{"content-type":"application/json"},
+      body:JSON.stringify({lat:ll[0],lon:ll[1]})});
+    const d=await r.json();
+    if(d.error) throw new Error(d.error);
+    const place=[d.name,d.street,d.settlement].filter(Boolean).join(", ");
+    const coords=`${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}`;
+    line.innerHTML=`Тук си: <b>${place||coords}</b> <span class="muted">${coords}</span> `+
+                   `<button id="copyhere">копирай</button>`;
+    $("copyhere").onclick=()=>{
+      navigator.clipboard?.writeText(place?`${place} (${coords})`:coords);
+      $("copyhere").textContent="копирано";
+    };
+  }catch(e){
+    line.innerHTML=`Тук си: <b>${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}</b> `+
+                   `<span class="muted">(адресът не се получи)</span>`;
+  }
+}
 
 /* ---------- place search, used by all three fields ---------- */
 function wireSearch(inputId, suggId, onPick, onClear){
@@ -425,12 +459,29 @@ function render(){
   }));
 }
 
-function drawMap(){
-  const list=DATA?.corridors||[];
-  if(!list.length) return;
+function ensureMap(){
   $("map").classList.add("on");
   if(!map){ map=L.map("map"); L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     {maxZoom:18,attribution:"© OpenStreetMap"}).addTo(map); }
+  return map;
+}
+
+/* The map used to appear only once there were routes to draw. Tapping
+   "моето местоположение" and seeing nothing is the same as not knowing
+   where you are, which was the point of the button. */
+function showMe(ll){
+  ensureMap();
+  if(ME) map.removeLayer(ME);
+  ME=L.circleMarker(ll,{radius:8,color:"#fff",weight:3,fillColor:"#c2572f",fillOpacity:1,
+                        className:"me"}).addTo(map).bindTooltip("тук си");
+  if(!DATA) map.setView(ll,16);
+  map.invalidateSize();
+}
+
+function drawMap(){
+  const list=DATA?.corridors||[];
+  if(!list.length) return;
+  ensureMap();
   layers.forEach(l=>map.removeLayer(l)); layers=[];
   list.forEach((c,i)=>{
     const ln=L.polyline(c.points,{color:c.color,weight:i===SEL?6:3,opacity:i===SEL?.95:.35}).addTo(map);
