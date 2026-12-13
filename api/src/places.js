@@ -147,7 +147,16 @@ export async function findPlaces(query) {
   for (const search of [searchNominatim, searchPhoton]) {
     try {
       const remote = await search(cleaned);
-      const found = local.concat(dedupe(remote, local)).slice(0, 8);
+      /* An exact name from the table beats anything a search can offer;
+         a partial one goes last, behind what the geocoders actually
+         found, because "Паве" matching "Павел баня" is weaker evidence
+         than a place genuinely called that. */
+      const exact = local.filter((p) => p.exact);
+      const partial = local.filter((p) => !p.exact);
+      const found = exact
+        .concat(dedupe(remote, local))
+        .concat(partial)
+        .slice(0, 8);
       if (found.length) return found;
     } catch (error) {
       failures.push(error.message);

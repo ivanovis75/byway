@@ -90,6 +90,23 @@ async function resolve(value, label, options = {}) {
 
   if (!found) throw osmFailure || new Error(`не намерих „${text}“ в България`);
 
+  /* Nothing trustworthy was found and Google could not place it either, so
+     what is left is a guess: a point of interest that happened to match,
+     or a town whose name merely contains what was typed. Twice now such a
+     guess has sent a drive to the wrong place without a word — "Карадере"
+     a hundred and fifty kilometres inland, "Паве" to Павел баня. Say what
+     was found and let the person choose. */
+  if (!trusted) {
+    const candidates = places
+      .slice(0, 3)
+      .map((p) => `${p.name}${p.where ? ` (${p.where})` : ""} — ${p.point[0].toFixed(4)}, ${p.point[1].toFixed(4)}`);
+    throw new Error(
+      `не съм сигурен кое е „${text}“. Намерих: ${candidates.join("; ")}. ` +
+      `Кажи кое от тях, или подай координати.`
+    );
+  }
+
+
   /* Two places of the same name, far apart, used to be settled by taking
      whichever the search listed first. "Карадере" is both a beach on the
      coast and a place near Shishkovitsa, 150 km inland, and the drive
