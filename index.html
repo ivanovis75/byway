@@ -529,6 +529,47 @@ function drawMap(){
   map.fitBounds(L.latLngBounds(list.map(c=>c.points).flat()),{padding:[20,20]});
 }
 
+
+/* ---------- a trip described in the address ---------- */
+/**
+ * Fill the form from the link, and go.
+ *
+ * The hard part of a sentence like "от София до Разград, май през Полски
+ * Тръмбеш" is understanding it, and an assistant that already has Byway
+ * can do that. What was missing was the way back. A link does it: the
+ * assistant resolves the places, writes them here, and the page opens
+ * with the roads already drawn. No model of our own, nothing to pay for.
+ *
+ * Each place is written "lat,lon,Име" so that nothing is searched again
+ * and nothing can be understood differently the second time.
+ */
+function placeFromText(text){
+  if(!text) return null;
+  const parts=text.split(",");
+  const lat=Number(parts[0]), lon=Number(parts[1]);
+  if(!Number.isFinite(lat)||!Number.isFinite(lon)) return null;
+  return {name:(parts.slice(2).join(",").trim())||`${lat.toFixed(4)}, ${lon.toFixed(4)}`, ll:[lat,lon]};
+}
+
+function readLink(){
+  const p=new URLSearchParams(location.search);
+  const from=placeFromText(p.get("from"));
+  const to=placeFromText(p.get("to"));
+  const via=placeFromText(p.get("through"));
+  if(!from&&!to) return false;
+
+  if(from){ START=from; $("start").value=from.name; syncField($("start"));
+            $("fromline").textContent="Тръгвам от "+from.name; }
+  if(to){ DEST=to; $("dest").value=to.name; syncField($("dest")); }
+  if(via){ VIA=via; $("via").value=via.name; syncField($("via")); }
+  if(p.get("depart")) $("depart").value=p.get("depart");
+  if(p.get("small")==="1"){ $("smallroads").checked=true; }
+
+  check();
+  if(START&&DEST) run();
+  return true;
+}
+
 /* ---------- boot ---------- */
 (function(){
   const d=new Date(); d.setMinutes(0,0,0);
@@ -551,7 +592,9 @@ function drawMap(){
     if(DATA) run();
   });
   renderRecent();
-  locate();
+  /* A link that already says where to and where from needs no geolocation
+     and no waiting: it is a trip someone has already worked out. */
+  if(!readLink()) locate();
 })();
 </script>
 </body>
