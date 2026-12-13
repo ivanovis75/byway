@@ -232,20 +232,7 @@ export async function describePoint([lat, lon]) {
   throw new Error(`не разбрах какво има там (${failures.join("; ") || "няма отговор"})`);
 }
 
-/** The address, and what stands around it. */
-export async function describeSpot(point) {
-  const [there, around] = await Promise.all([
-    describePoint(point),
-    /* The address is the answer; the neighbours are a bonus, and a bonus
-       that fails must not take the answer down with it. */
-    /* ВРЕМЕННО: причината се връща, вместо да се глътне, докато разбера
-       дали Overpass изобщо отговаря оттук. */
-    nearbyPlaces(point).catch((error) => ({ failed: error.message })),
-  ]);
-  return Array.isArray(around)
-    ? { ...there, nearby: around }
-    : { ...there, nearby: [], nearbyFailed: around.failed };
-}
+
 
 async function reverseNominatim(lat, lon) {
   const url =
@@ -290,73 +277,4 @@ async function reversePhoton(lat, lon) {
     point: [lat, lon],
     source: "Photon",
   };
-}
-
-/* Overpass answers "what named things stand within N metres", which is a
-   different question from the reverse lookup's "what is the nearest
-   address" — and it is the question someone sitting in a bar is asking.
-   The data is the same OpenStreetMap, so this costs nothing. */
-/* The main instance is often busy enough to time out; the mirrors answer
-   the same query against the same data, so they are tried in turn. */
-const OVERPASS_URLS = [
-  "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass-api.de/api/interpreter",
-];
-const NEARBY_RADIUS_M = 80;
-const NEARBY_LIMIT = 8;
-/* Overpass is a shared service and sometimes slow. What is around is a
-   nicety on top of the address, so it is given a short rope and dropped
-   without complaint when it does not answer in time. */
-const OVERPASS_TIMEOUT_MS = 10000;
-
-const NEARBY_KINDS = {
-  bar: "бар", pub: "кръчма", cafe: "кафене", restaurant: "ресторант",
-  fast_food: "закусвалня", nightclub: "клуб", theatre: "театър",
-  cinema: "кино", library: "библиотека", museum: "музей",
-  place_of_worship: "храм", pharmacy: "аптека", hospital: "болница",
-  school: "училище", university: "университет", bank: "банка",
-  fuel: "бензиностанция", hotel: "хотел", attraction: "забележителност",
-  viewpoint: "гледка", artwork: "паметник", bakery: "пекарна",
-  supermarket: "магазин", marketplace: "пазар",
-};
-
-/** The named places standing within a short walk of a point. */
-export async function nearbyPlaces([lat, lon]) {
-  const query =
-    `[out:json][timeout:20];(` +
-    `node(around:${NEARBY_RADIUS_M},${lat},${lon})["name"]["amenity"];` +
-    `node(around:${NEARBY_RADIUS_M},${lat},${lon})["name"]["tourism"];` +
-    `way(around:${NEARBY_RADIUS_M},${lat},${lon})["name"]["amenity"];` +
-    `);out center ${NEARBY_LIMIT * 3};`;
-
-  let data = null;
-  const failures = [];
-  for (const url of OVERPASS_URLS) {
-    try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
-        body: `data=${encodeURIComponent(query)}`,
-        signal: AbortSignal.timeout(OVERPASS_TIMEOUT_MS),
-      });
-      if (!response.ok) throw new Error(`${response.status}`);
-      data = await response.json();
-      break;
-    } catch (error) {
-      failures.push(`${new URL(url).host}: ${error.message}`);
-    }
-  }
-  if (!data) throw new Error(failures.join("; "));
-
-  const seen = new Set();
-  const found = [];
-  for (const element of data.elements || []) {
-    const tags = element.tags || {};
-    if (!tags.name || seen.has(tags.name)) continue;
-    seen.add(tags.name);
-    const type = tags.amenity || tags.tourism || "";
-    found.push({ name: tags.name, kind: NEARBY_KINDS[type] || type });
-    if (found.length === NEARBY_LIMIT) break;
-  }
-  return found;
 }

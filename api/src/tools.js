@@ -5,7 +5,7 @@
  * can read aloud, plus the same facts as structured data.
  */
 
-import { findPlaces, parseCoordinates, describeSpot } from "./places.js";
+import { findPlaces, parseCoordinates, describePoint } from "./places.js";
 import { findCorridors } from "./corridors.js";
 import { locateWithGoogle } from "./routing.js";
 import { findWalks } from "./walking.js";
@@ -259,8 +259,7 @@ export const TOOLS = [
       "място. За когато човекът прати координати или сподели местоположението " +
       "си и пита какво е това място, къде се намира, или иска да тръгне " +
       "оттам. Приема и записани градуси с минути и секунди. Връща адреса от " +
-      "картата, плюс имената на заведенията и забележителностите в радиус " +
-      "от осемдесет метра, ако картата ги знае.",
+      "картата. Връща адреса, не името на заведението.",
     inputSchema: {
       type: "object",
       properties: {
@@ -366,16 +365,12 @@ const HANDLERS = {
     if (!point) throw new Error(`„${at}“ не прилича на координати`);
     if (!inBulgaria(point)) throw new Error("тези координати не са в България");
 
-    const there = await describeSpot(point);
+    const there = await describePoint(point);
     const parts = [there.name, there.street, there.settlement, there.region].filter(Boolean);
-    const around = there.nearby.length
-      ? ` Наблизо: ${there.nearby.map((p) => (p.kind ? `${p.name} (${p.kind})` : p.name)).join(", ")}.`
-      : "";
     return {
-      text:
-        (parts.length
-          ? `На ${point[0].toFixed(5)}, ${point[1].toFixed(5)} е: ${parts.join(", ")}.`
-          : `На ${point[0].toFixed(5)}, ${point[1].toFixed(5)} картата не дава адрес.`) + around,
+      text: parts.length
+        ? `На ${point[0].toFixed(5)}, ${point[1].toFixed(5)} е: ${parts.join(", ")}.`
+        : `На ${point[0].toFixed(5)}, ${point[1].toFixed(5)} картата не дава адрес.`,
       data: there,
     };
   },
