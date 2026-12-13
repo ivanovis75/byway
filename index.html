@@ -57,6 +57,12 @@
        background:transparent;color:var(--ink);font-size:15px}
   input.via:focus{border-style:solid}
   /* The buttons sit inside the box, so the input keeps room for them. */
+  .say{margin-bottom:14px}
+  .say textarea{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:10px;
+       background:var(--bg);color:var(--ink);font:inherit;font-size:15px;resize:vertical}
+  .say button{margin-top:7px;width:100%;padding:9px;border:1px solid var(--line);border-radius:10px;
+       background:transparent;color:var(--muted);font-size:14px;cursor:pointer}
+  .say button:hover{color:var(--ink)}
   .field{position:relative}
   .field.start{margin-bottom:8px}
   .field.via{margin-top:8px}
@@ -86,6 +92,10 @@
   #status{font-size:14px;color:var(--muted);margin:14px 2px;min-height:20px}
 </style>
 <div class="ask">
+  <div class="say">
+    <textarea id="say" rows="2" placeholder="Или опиши пътуването с думи — „от София до Разград, май през Полски Тръмбеш“"></textarea>
+    <button id="sayask" type="button">питай Клод</button>
+  </div>
   <div class="field start">
     <input id="start" placeholder="Откъде?" autocomplete="off">
     <button class="here" id="here" type="button" aria-label="Тръгвам оттук" title="Тръгвам оттук">
@@ -275,6 +285,30 @@ function locate(){
 }
 function check(){ $("go").disabled = !(START && DEST); }
 
+
+/**
+ * Hand a sentence to Claude, and ask for the trip back as a link.
+ *
+ * The page cannot understand "май през Полски Тръмбеш" and should not
+ * try: that needs a model, and a model inside the page means an account
+ * to pay for and a door to guard. Claude already understands it and
+ * already has Byway. So the sentence goes there, and what comes back is
+ * a link that opens this page with the trip in it.
+ *
+ * The wanted shape of the answer is spelled out, because an assistant
+ * that has to guess the format guesses differently every time.
+ */
+function askClaudeForTrip(){
+  const said=$("say").value.trim();
+  if(!said){ $("say").focus(); return; }
+  const question=
+    `Искам маршрут: „${said}“.\n\n`+
+    `Намери местата и ми върни готов линк в този вид, с координати вместо имена:\n`+
+    `${location.origin}${location.pathname}?from=шир,дълж,Име&to=шир,дълж,Име&through=шир,дълж,Име\n`+
+    `(„through“ само ако съм поискал да мина през нещо.)`;
+  handToClaude(question);
+}
+
 /**
  * Hand the spot to Claude with the question already written.
  *
@@ -288,7 +322,10 @@ function check(){ $("go").disabled = !(START && DEST); }
  * the fallback where there is none, and the clipboard the last resort.
  */
 function askClaude(where){
-  const question=`Аз съм на ${where}. Разкажи ми за това място — какво е, с какво е известно, какво си струва наблизо.`;
+  handToClaude(`Аз съм на ${where}. Разкажи ми за това място — какво е, с какво е известно, какво си струва наблизо.`);
+}
+
+function handToClaude(question){
   /* The share sheet is only the right path where Claude is in it. On a
      phone it is; on a Mac the same sheet opens with Mail, Messages and
      Notes and no Claude at all, so the button led nowhere. A touch-first
@@ -580,6 +617,7 @@ function readLink(){
      else. The settings panel has the same thing, but a trip back there is
      a trip too far for something this common. */
   $("here").addEventListener("click",locate);
+  $("sayask").addEventListener("click",askClaudeForTrip);
   $("dest").addEventListener("keydown",e=>{ if(e.key==="Enter"&&DEST){ e.preventDefault(); run(); } });
   /* The sun depends on the hour, and so now does the traffic, so a new
      time means asking again rather than recomputing here. */
