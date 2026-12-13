@@ -204,3 +204,49 @@ export function decodePolyline(encoded, scale = 1e5) {
   }
   return points;
 }
+
+/**
+ * Where Google thinks a written place is.
+ *
+ * OpenStreetMap knows the villages, the passes and the streets, and is
+ * blind to the clubs, the bars and half the landmarks: "клуб Паве" came
+ * back as something on a street called Златовръх, two kilometres from the
+ * real door. Google knows those.
+ *
+ * It is asked through the routing call rather than a geocoding service so
+ * that the key can stay restricted to the Routes API and nothing else.
+ * The anchor only gives the request a starting point; a short route is
+ * cheaper to ask for than a long one, so pass somewhere near.
+ */
+export async function locateWithGoogle(text, anchor, key) {
+  const response = await fetch(GOOGLE_ROUTES_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "X-Goog-Api-Key": key,
+      "X-Goog-FieldMask": "routes.legs.endLocation.latLng,geocodingResults",
+    },
+    body: JSON.stringify({
+      origin: { location: { latLng: { latitude: anchor[0], longitude: anchor[1] } } },
+      destination: { address: text },
+      travelMode: "DRIVE",
+      regionCode: "BG",
+    }),
+    signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Google (търсене на място) отговори ${response.status}`);
+  }
+  const data = await response.json();
+  const legs = data.routes?.[0]?.legs;
+  const found = legs?.[legs.length - 1]?.endLocation?.latLng;
+  if (!found) return null;
+  return {
+    name: text,
+    point: [found.latitude, found.longitude],
+    kind: "",
+    where: "",
+    source: "Google",
+  };
+}

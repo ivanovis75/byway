@@ -7,6 +7,7 @@
 
 import { findPlaces, parseCoordinates } from "./places.js";
 import { findCorridors } from "./corridors.js";
+import { locateWithGoogle } from "./routing.js";
 import { findWalks } from "./walking.js";
 import { distanceKm } from "./geo.js";
 
@@ -38,8 +39,10 @@ function parseDeparture(text) {
 /* Two finds of the same name further apart than this are two places, not
    one place located twice. */
 const SAME_PLACE_KM = 25;
+/* Somewhere to start a lookup from when nothing else is known yet. */
+const BULGARIA_CENTRE = [42.75, 25.5];
 
-async function resolve(value, label) {
+async function resolve(value, label, options = {}) {
   if (value && typeof value === "object" && Number.isFinite(value.lat)) {
     return {
       name: value.name || label,
@@ -58,9 +61,31 @@ async function resolve(value, label) {
              kind: "координати", where: "", query: "" };
   }
 
-  const places = await findPlaces(text);
-  const found = places[0];
-  if (!found) throw new Error(`не намерих „${text}“`);
+  /* OpenStreetMap is asked first and believed for what it is good at:
+     settlements, streets, rivers, peaks — everything that comes back with
+     a kind. A hit with no kind is some point of interest it happened to
+     match, and there it is often wrong: "клуб Паве" came back as a
+     nameplate on a street called Златовръх, two kilometres from the real
+     door. Those go to Google, which knows the clubs and the bars. */
+  let places = [];
+  let osmFailure = null;
+  try {
+    places = await findPlaces(text);
+  } catch (error) {
+    osmFailure = error;
+  }
+  let found = places[0];
+
+  if ((!found || !found.kind) && options.googleKey) {
+    try {
+      const fromGoogle = await locateWithGoogle(text, options.anchor || BULGARIA_CENTRE, options.googleKey);
+      if (fromGoogle) return { ...fromGoogle, query: text };
+    } catch {
+      /* Google being unavailable is no reason to lose what the map knew. */
+    }
+  }
+
+  if (!found) throw osmFailure || new Error(`не намерих „${text}“`);
 
   /* Two places of the same name, far apart, used to be settled by taking
      whichever the search listed first. "Карадере" is both a beach on the
@@ -224,16 +249,21 @@ export const TOOLS = [
 
 /** Resolve the places, then compare the ways between them. */
 async function plan({ from, to, through, departure, small_roads: smallRoads }, context = {}) {
-  const origin = await resolve(from, "откъде");
-  const destination = await resolve(to, "накъде");
-  const waypoint = through ? await resolve(through, "през") : null;
+  const googleKey = context.googleKey || null;
+  const origin = await resolve(from, "откъде", { googleKey });
+  /* The place already found anchors the next lookup, so Google is asked
+     for a short route rather than one across the country. */
+  const destination = await resolve(to, "накъде", { googleKey, anchor: origin.point });
+  const waypoint = through
+    ? await resolve(through, "през", { googleKey, anchor: origin.point })
+    : null;
 
   const corridors = await findCorridors({
     from: origin,
     to: destination,
     through: waypoint,
     departure: parseDeparture(departure),
-    googleKey: context.googleKey || null,
+    googleKey,
     smallRoads: Boolean(smallRoads),
   });
   return { from: origin, to: destination, through: waypoint, corridors };
@@ -267,9 +297,10 @@ const HANDLERS = {
     };
   },
 
-  async find_walk(args, _context = {}) {
-    const from = await resolve(args.from, "откъде");
-    const to = await resolve(args.to, "накъде");
+  async find_walk(args, context = {}) {
+    const googleKey = context.googleKey || null;
+    const from = await resolve(args.from, "откъде", { googleKey });
+    const to = await resolve(args.to, "накъде", { googleKey, anchor: from.point });
     const walks = await findWalks({ from, to, departure: parseDeparture(args.departure) });
 
     /* The lines are for drawing a map; an assistant needs only the figures. */

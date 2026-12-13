@@ -479,8 +479,17 @@ export async function findCorridors({ from, to, through = null, departure = new 
     shared = new Set([...shared].filter((n) => names.has(n)));
   }
 
-  const fastest = kept[0].seconds;
-  const quickest = kept[0].points;
+  /* What the driver asked for comes first and is never cut by the limit.
+     Kavarna to Razgrad with a stop at Lozenets lost the stop altogether:
+     going through it costs three hours, so that corridor sorted eleventh
+     in a list of ten and fell off the end without a word. */
+  const ordered = kept.filter((c) => c.pinned).concat(kept.filter((c) => !c.pinned));
+
+  /* Times and the unsteered link are measured against the fastest ordinary
+     corridor, not against a detour the driver asked for. */
+  const reference = kept.find((c) => !c.pinned && !c.smallRoads) || kept[0];
+  const fastest = reference.seconds;
+  const quickest = reference.points;
 
 
   /* Two corridors that end up with the same name are the same journey as
@@ -490,7 +499,7 @@ export async function findCorridors({ from, to, through = null, departure = new 
   const ends = new Set([from.name, to.name]);
   const seen = new Map();
   const named = [];
-  for (const corridor of kept) {
+  for (const corridor of ordered) {
     let label = nameCorridor(corridor.passed, shared, corridor.via.map((v) => v.name));
     if (seen.has(label)) {
       /* Dropping the corridor was the wrong answer to a name clash: it is
@@ -508,7 +517,7 @@ export async function findCorridors({ from, to, through = null, departure = new 
     }
     seen.set(label, corridor);
     named.push({ corridor, label });
-    if (named.filter((n) => !n.corridor.smallRoads).length === MAX_CORRIDORS) break;
+    if (named.filter((n) => !n.corridor.smallRoads && !n.corridor.pinned).length === MAX_CORRIDORS) break;
   }
 
   return named.map(({ corridor, label }) => ({
