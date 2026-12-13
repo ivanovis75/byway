@@ -293,6 +293,12 @@ function askClaude(where){
     navigator.share({text:question}).catch(()=>{});
     return;
   }
+  /* On a desktop there is no share sheet, so the question travels in the
+     address. Whether claude.ai fills the box from it could not be checked
+     from outside — the browser used for the check was not signed in — so
+     the text also goes to the clipboard: if the box opens empty, one
+     paste finishes the job instead of retyping the street. */
+  navigator.clipboard?.writeText(question).catch(()=>{});
   window.open("https://claude.ai/new?q="+encodeURIComponent(question),"_blank","noopener");
 }
 
