@@ -9,7 +9,7 @@ import { findPlaces, parseCoordinates } from "./places.js";
 import { findCorridors } from "./corridors.js";
 import { locateWithGoogle } from "./routing.js";
 import { findWalks } from "./walking.js";
-import { distanceKm } from "./geo.js";
+import { distanceKm, inBulgaria } from "./geo.js";
 
 const SOFIA_OFFSET_HOURS = 2; /* Bulgaria is UTC+2; summer time shifts the
                                  sun figures by an hour, which matters less
@@ -82,13 +82,13 @@ async function resolve(value, label, options = {}) {
   if (!trusted && options.googleKey) {
     try {
       const fromGoogle = await locateWithGoogle(text, options.anchor || BULGARIA_CENTRE, options.googleKey);
-      if (fromGoogle) return { ...fromGoogle, query: text };
+      if (fromGoogle && inBulgaria(fromGoogle.point)) return { ...fromGoogle, query: text };
     } catch {
       /* Google being unavailable is no reason to lose what the map knew. */
     }
   }
 
-  if (!found) throw osmFailure || new Error(`не намерих „${text}“`);
+  if (!found) throw osmFailure || new Error(`не намерих „${text}“ в България`);
 
   /* Two places of the same name, far apart, used to be settled by taking
      whichever the search listed first. "Карадере" is both a beach on the

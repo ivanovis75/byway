@@ -117,3 +117,17 @@ export function cumulativeKm(points) {
   }
   return cum;
 }
+
+/* Bulgaria with a margin, for sanity-checking what a search hands back.
+   Asked for "Паве", Google answered with a point at 35.0, 46.4 — in Iran,
+   two thousand kilometres away — and the tool would have planned a drive
+   there. A name this tool cannot place in the country is a name it does
+   not know. */
+const BULGARIA_BOX = { south: 41.1, north: 44.3, west: 22.2, east: 28.8 };
+
+export function inBulgaria([lat, lon]) {
+  return (
+    lat >= BULGARIA_BOX.south && lat <= BULGARIA_BOX.north &&
+    lon >= BULGARIA_BOX.west && lon <= BULGARIA_BOX.east
+  );
+}
