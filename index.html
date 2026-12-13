@@ -289,15 +289,19 @@ function check(){ $("go").disabled = !(START && DEST); }
  */
 function askClaude(where){
   const question=`Аз съм на ${where}. Разкажи ми за това място — какво е, с какво е известно, какво си струва наблизо.`;
-  if(navigator.share){
+  /* The share sheet is only the right path where Claude is in it. On a
+     phone it is; on a Mac the same sheet opens with Mail, Messages and
+     Notes and no Claude at all, so the button led nowhere. A touch-first
+     device is the honest test — Chrome on a desktop supports sharing just
+     as well, which is exactly how this was missed. */
+  const phone = navigator.share && window.matchMedia("(pointer: coarse)").matches;
+  if(phone){
     navigator.share({text:question}).catch(()=>{});
     return;
   }
-  /* On a desktop there is no share sheet, so the question travels in the
-     address. Whether claude.ai fills the box from it could not be checked
-     from outside — the browser used for the check was not signed in — so
-     the text also goes to the clipboard: if the box opens empty, one
-     paste finishes the job instead of retyping the street. */
+  /* Elsewhere the question travels in the address, and into the clipboard
+     as well: if the box opens empty, one paste finishes the job instead
+     of retyping the street. */
   navigator.clipboard?.writeText(question).catch(()=>{});
   window.open("https://claude.ai/new?q="+encodeURIComponent(question),"_blank","noopener");
 }
@@ -314,7 +318,10 @@ async function describeMe(ll){
       body:JSON.stringify({lat:ll[0],lon:ll[1]})});
     const d=await r.json();
     if(d.error) throw new Error(d.error);
-    const place=[d.name,d.street,d.settlement].filter(Boolean).join(", ");
+    /* The name and the street are often the same thing said twice, and
+       "Арх. Димитър Цолов, Арх. Димитър Цолов, София" reads like a bug
+       because it is one. */
+    const place=[...new Set([d.name,d.street,d.settlement].filter(Boolean))].join(", ");
     const coords=`${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}`;
     const where=place?`${place} (${coords})`:coords;
     line.innerHTML=`Тук си: <b>${place||coords}</b> <span class="muted">${coords}</span> `+
