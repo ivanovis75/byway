@@ -275,6 +275,27 @@ function locate(){
 }
 function check(){ $("go").disabled = !(START && DEST); }
 
+/**
+ * Hand the spot to Claude with the question already written.
+ *
+ * The Claude app cannot read this phone's location on a work account, and
+ * typing the street out defeats the point of a button. Sharing is the way
+ * round that nobody has to pay for or weaken: the page knows where it is,
+ * the person taps once, and the text lands in a chat. Nothing is stored
+ * anywhere and no key is carried about.
+ *
+ * The share sheet is the reliable path on a phone; a prefilled link is
+ * the fallback where there is none, and the clipboard the last resort.
+ */
+function askClaude(where){
+  const question=`Аз съм на ${where}. Разкажи ми за това място — какво е, с какво е известно, какво си струва наблизо.`;
+  if(navigator.share){
+    navigator.share({text:question}).catch(()=>{});
+    return;
+  }
+  window.open("https://claude.ai/new?q="+encodeURIComponent(question),"_blank","noopener");
+}
+
 /* What is at the spot, in words. Coordinates tell you nothing when you
    are standing in a bar and want to know which bar. */
 async function describeMe(ll){
@@ -289,12 +310,15 @@ async function describeMe(ll){
     if(d.error) throw new Error(d.error);
     const place=[d.name,d.street,d.settlement].filter(Boolean).join(", ");
     const coords=`${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}`;
+    const where=place?`${place} (${coords})`:coords;
     line.innerHTML=`Тук си: <b>${place||coords}</b> <span class="muted">${coords}</span> `+
+                   `<button id="askclaude">питай Клод</button>`+
                    `<button id="copyhere">копирай</button>`;
     $("copyhere").onclick=()=>{
-      navigator.clipboard?.writeText(place?`${place} (${coords})`:coords);
+      navigator.clipboard?.writeText(where);
       $("copyhere").textContent="копирано";
     };
+    $("askclaude").onclick=()=>askClaude(where);
   }catch(e){
     line.innerHTML=`Тук си: <b>${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}</b> `+
                    `<span class="muted">(адресът не се получи)</span>`;
