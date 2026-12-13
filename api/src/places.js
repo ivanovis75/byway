@@ -242,7 +242,9 @@ async function reverseNominatim(lat, lon) {
   if (!row || row.error) return null;
 
   const a = row.address || {};
-  const street = [a.road, a.house_number].filter(Boolean).join(" ");
+  /* A house number without its street is "4, София" — worse than nothing,
+     because it reads like an answer. */
+  const street = a.road ? [a.road, a.house_number].filter(Boolean).join(" ") : "";
   const settlement = a.city || a.town || a.village || a.hamlet || a.municipality || "";
   return {
     name: row.name || "",
@@ -267,7 +269,7 @@ async function reversePhoton(lat, lon) {
   return {
     name: p.name || "",
     kind: TYPE_LABELS[p.osm_value] || "",
-    street: [p.street, p.housenumber].filter(Boolean).join(" "),
+    street: p.street ? [p.street, p.housenumber].filter(Boolean).join(" ") : "",
     settlement: p.city || p.town || p.village || p.district || "",
     region: p.state || "",
     point: [lat, lon],

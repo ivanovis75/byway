@@ -5,7 +5,7 @@
  * can read aloud, plus the same facts as structured data.
  */
 
-import { findPlaces, parseCoordinates } from "./places.js";
+import { findPlaces, parseCoordinates, describePoint } from "./places.js";
 import { findCorridors } from "./corridors.js";
 import { locateWithGoogle } from "./routing.js";
 import { findWalks } from "./walking.js";
@@ -252,6 +252,28 @@ export const TOOLS = [
     },
   },
   {
+    name: "what_is_here",
+    title: "Какво има на тези координати",
+    description:
+      "Казва какво се намира на дадени координати — улица, номер, населено " +
+      "място. За когато човекът прати координати или сподели местоположението " +
+      "си и пита какво е това място, къде се намира, или иска да тръгне " +
+      "оттам. Приема и записани градуси с минути и секунди. Връща адреса от " +
+      "картата, не името на заведението — ако човек е в бар, ще получиш " +
+      "улицата, не името над вратата.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        at: {
+          type: "string",
+          description:
+            "Координатите, като „43.4125, 28.3583“ или „43°24'45.0\"N 28°21'30.0\"E“.",
+        },
+      },
+      required: ["at"],
+    },
+  },
+  {
     name: "find_place",
     title: "Провери как се разбира дадено място",
     description:
@@ -336,6 +358,21 @@ const HANDLERS = {
     return {
       text: `${heading}\n${walkTable(walks)}${note}`,
       data: { from, to, walks: withoutGeometry },
+    };
+  },
+
+  async what_is_here({ at }, _context = {}) {
+    const point = parseCoordinates(String(at || "").trim());
+    if (!point) throw new Error(`„${at}“ не прилича на координати`);
+    if (!inBulgaria(point)) throw new Error("тези координати не са в България");
+
+    const there = await describePoint(point);
+    const parts = [there.name, there.street, there.settlement, there.region].filter(Boolean);
+    return {
+      text: parts.length
+        ? `На ${point[0].toFixed(5)}, ${point[1].toFixed(5)} е: ${parts.join(", ")}.`
+        : `На ${point[0].toFixed(5)}, ${point[1].toFixed(5)} картата не дава име.`,
+      data: there,
     };
   },
 
