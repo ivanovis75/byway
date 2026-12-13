@@ -5,7 +5,7 @@
 
 import { handleBody, failure, JSONRPC_INTERNAL_ERROR } from "./mcp.js";
 import { corridorsForPage } from "./tools.js";
-import { describePoint } from "./places.js";
+import { describeSpot } from "./places.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -63,7 +63,7 @@ export default {
        runs the same corridor logic — one place to change, not two. */
     if (pathname === "/where") {
       try {
-        return json(await describePoint([Number(body.lat), Number(body.lon)]));
+        return json(await describeSpot([Number(body.lat), Number(body.lon)]));
       } catch (error) {
         return json({ error: error.message }, 400);
       }
