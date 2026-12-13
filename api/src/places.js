@@ -44,11 +44,22 @@ export function cleanQuery(text) {
     .trim();
 }
 
+/* Substring matching is right for the suggestions under the box, where a
+   person picks; it is wrong for a name taken at its word. "Паве" contains
+   nothing but the first four letters of "Павел баня", and the tool
+   answered with the town, confident and wrong. `exact` lets the caller
+   tell the two cases apart. */
 function matchingTowns(query) {
   const needle = query.toLowerCase();
   return Object.entries(TOWNS)
     .filter(([name]) => name.toLowerCase().includes(needle))
-    .map(([name, point]) => ({ name, point, kind: "град", source: "списък" }));
+    .map(([name, point]) => ({
+      name,
+      point,
+      kind: "град",
+      source: "списък",
+      exact: name.toLowerCase() === needle,
+    }));
 }
 
 async function searchNominatim(query) {

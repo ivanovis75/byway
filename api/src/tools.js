@@ -76,7 +76,10 @@ async function resolve(value, label, options = {}) {
   }
   let found = places[0];
 
-  if ((!found || !found.kind) && options.googleKey) {
+  /* A hit from the local table that only contains the typed text is a
+     suggestion, not an answer, so it does not block the lookup below. */
+  const trusted = found && found.kind && found.exact !== false;
+  if (!trusted && options.googleKey) {
     try {
       const fromGoogle = await locateWithGoogle(text, options.anchor || BULGARIA_CENTRE, options.googleKey);
       if (fromGoogle) return { ...fromGoogle, query: text };
