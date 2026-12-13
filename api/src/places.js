@@ -238,9 +238,13 @@ export async function describeSpot(point) {
     describePoint(point),
     /* The address is the answer; the neighbours are a bonus, and a bonus
        that fails must not take the answer down with it. */
-    nearbyPlaces(point).catch(() => []),
+    /* ВРЕМЕННО: причината се връща, вместо да се глътне, докато разбера
+       дали Overpass изобщо отговаря оттук. */
+    nearbyPlaces(point).catch((error) => ({ failed: error.message })),
   ]);
-  return { ...there, nearby: around };
+  return Array.isArray(around)
+    ? { ...there, nearby: around }
+    : { ...there, nearby: [], nearbyFailed: around.failed };
 }
 
 async function reverseNominatim(lat, lon) {
