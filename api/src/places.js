@@ -296,13 +296,18 @@ async function reversePhoton(lat, lon) {
    different question from the reverse lookup's "what is the nearest
    address" — and it is the question someone sitting in a bar is asking.
    The data is the same OpenStreetMap, so this costs nothing. */
-const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+/* The main instance is often busy enough to time out; the mirrors answer
+   the same query against the same data, so they are tried in turn. */
+const OVERPASS_URLS = [
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass-api.de/api/interpreter",
+];
 const NEARBY_RADIUS_M = 80;
 const NEARBY_LIMIT = 8;
 /* Overpass is a shared service and sometimes slow. What is around is a
    nicety on top of the address, so it is given a short rope and dropped
    without complaint when it does not answer in time. */
-const OVERPASS_TIMEOUT_MS = 8000;
+const OVERPASS_TIMEOUT_MS = 10000;
 
 const NEARBY_KINDS = {
   bar: "бар", pub: "кръчма", cafe: "кафене", restaurant: "ресторант",
@@ -324,14 +329,24 @@ export async function nearbyPlaces([lat, lon]) {
     `way(around:${NEARBY_RADIUS_M},${lat},${lon})["name"]["amenity"];` +
     `);out center ${NEARBY_LIMIT * 3};`;
 
-  const response = await fetch(OVERPASS_URL, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
-    body: `data=${encodeURIComponent(query)}`,
-    signal: AbortSignal.timeout(OVERPASS_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error(`Overpass ${response.status}`);
-  const data = await response.json();
+  let data = null;
+  const failures = [];
+  for (const url of OVERPASS_URLS) {
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: AbortSignal.timeout(OVERPASS_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`${response.status}`);
+      data = await response.json();
+      break;
+    } catch (error) {
+      failures.push(`${new URL(url).host}: ${error.message}`);
+    }
+  }
+  if (!data) throw new Error(failures.join("; "));
 
   const seen = new Set();
   const found = [];
