@@ -164,6 +164,10 @@
   .hereline .muted{color:var(--muted);font-size:12.5px}
   .hereline button{margin-left:6px;font-size:12.5px;padding:3px 9px;border:1px solid var(--line);
                    border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
+  /* Visible on purpose. Three times now a change looked broken when the
+     phone was simply showing yesterday's copy, and the only way to tell
+     was to guess. */
+  .version{text-align:center;font-size:11.5px;color:var(--muted);margin:18px 0 6px}
   #map{height:300px;border-radius:14px;border:1px solid var(--line);margin-top:6px;display:none}
   #map.on{display:block}
   details{margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
@@ -682,5 +686,6 @@ function readLink(){
   if(!readLink()) locate();
 })();
 </script>
+<p class="version">версия <span id="version">14.12 10:25</span></p>
 </body>
 </html>
