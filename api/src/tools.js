@@ -396,3 +396,16 @@ export async function callTool(name, args, context = {}) {
 export async function corridorsForPage(args, context = {}) {
   return plan(args, context);
 }
+
+/** The same for the page, on foot. */
+export async function walksForPage({ from, to, departure }, context = {}) {
+  const googleKey = context.googleKey || null;
+  const origin = await resolve(from, "откъде", { googleKey });
+  const destination = await resolve(to, "накъде", { googleKey, anchor: origin.point });
+  const walks = await findWalks({
+    from: origin,
+    to: destination,
+    departure: parseDeparture(departure),
+  });
+  return { from: origin, to: destination, walks };
+}

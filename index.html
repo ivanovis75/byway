@@ -63,6 +63,10 @@
   .say button{margin-top:7px;width:100%;padding:9px;border:1px solid var(--line);border-radius:10px;
        background:transparent;color:var(--muted);font-size:14px;cursor:pointer}
   .say button:hover{color:var(--ink)}
+  .mode{display:flex;gap:6px;margin-bottom:10px}
+  .mode button{flex:1;padding:8px;border:1px solid var(--line);border-radius:999px;
+       background:transparent;color:var(--muted);font-size:14px;cursor:pointer}
+  .mode button.on{background:var(--accent);border-color:var(--accent);color:#fff}
   .field{position:relative}
   .field.start{margin-bottom:8px}
   .field.via{margin-top:8px}
@@ -95,6 +99,10 @@
   <div class="say">
     <textarea id="say" rows="2" placeholder="Или опиши пътуването с думи — „от София до Разград, май през Полски Тръмбеш“"></textarea>
     <button id="sayask" type="button">питай Клод</button>
+  </div>
+  <div class="mode">
+    <button type="button" id="modedrive" class="on">с кола</button>
+    <button type="button" id="modewalk">пеш</button>
   </div>
   <div class="field start">
     <input id="start" placeholder="Откъде?" autocomplete="off">
@@ -266,7 +274,7 @@ function cleanQuery(q){
           .replace(/\s{2,}/g," ").trim();
 }
 
-let START=null, DEST=null, VIA=null, DATA=null, SEL=0, map=null, layers=[], ME=null;
+let START=null, DEST=null, VIA=null, DATA=null, SEL=0, map=null, layers=[], ME=null, MODE="drive";
 
 function locate(){
   if(!navigator.geolocation){ $("fromline").textContent="Браузърът не дава местоположение — напиши откъде тръгваш."; return; }
@@ -311,7 +319,9 @@ function askClaudeForTrip(){
     `Важно: сложи „from“ САМО ако съм казал откъде тръгвам. Не съм ли казал, `+
     `пропусни го изцяло — тогава приложението взима местоположението от телефона, `+
     `което е по-точно от всеки адрес, който би познал. Същото за „through“: `+
-    `само ако съм поискал да мина през нещо.`;
+    `само ако съм поискал да мина през нещо.\n\n`+
+    `Ако става дума за ходене пеш, добави и „&mode=walk“. Ако от думите ми не `+
+    `личи дали е пеш или с кола, питай ме, вместо да гадаеш.`;
   handToClaude(question);
 }
 
@@ -472,19 +482,26 @@ async function run(){
   $("go").disabled=true; $("results").innerHTML=""; $("steps").innerHTML="";
   $("status").textContent="Смятам пътищата…";
   try{
-    const r=await fetch(API,{method:"POST",headers:{"content-type":"application/json"},
-      body:JSON.stringify({from:asPlace(START), to:asPlace(DEST), through:asPlace(VIA),
-                           departure:new Date($("depart").value||Date.now()).toISOString(),
-                           small_roads:$("smallroads").checked})});
+    const walking=MODE==="walk";
+    const r=await fetch(walking?API.replace("/corridors","/walks"):API,
+      {method:"POST",headers:{"content-type":"application/json"},
+       body:JSON.stringify({from:asPlace(START), to:asPlace(DEST),
+                            through:walking?null:asPlace(VIA),
+                            departure:new Date($("depart").value||Date.now()).toISOString(),
+                            small_roads:walking?false:$("smallroads").checked})});
     const body=await r.json();
     if(!r.ok || body.error) throw new Error(body.error||`сървърът отговори с ${r.status}`);
-    DATA=body; SEL=0;
+    /* Walks arrive under their own name; the rest of the page works on
+       one list and does not need to know which it is drawing. */
+    DATA={...body, corridors: walking?body.walks:body.corridors, walking}; SEL=0;
     DATA.corridors.forEach((c,i)=>{ c.color=COLORS[i%COLORS.length]; });
     remember(DEST);
-    $("status").textContent=`${DATA.corridors.length} различни пътя до ${DATA.to.name}.`;
+    $("status").textContent=
+      `${DATA.corridors.length} различни ${DATA.walking?"начина да стигнеш пеша":"пътя"} до ${DATA.to.name}.`;
     const src=DATA.corridors[0]?.source;
-    if(src) $("sourcenote").textContent=
-      `Времената идват от: ${src}. „Слънце“ е процентът от карането със слънце ниско и горе-долу насреща.`;
+    if(src) $("sourcenote").textContent= DATA.walking
+      ? `Времената идват от: ${src}, за спокойно вървене. „Слънце“ е процентът от вървенето със слънце ниско и горе-долу насреща.`
+      : `Времената идват от: ${src}. „Слънце“ е процентът от карането със слънце ниско и горе-долу насреща.`;
     render(); drawMap();
   }catch(e){
     $("status").textContent="Не стана: "+e.message;
@@ -497,7 +514,8 @@ const fmt=m=>Math.floor(m/60)+":"+String(m%60).padStart(2,"0");
 function render(){
   const list=DATA?.corridors||[];
   if(!list.length){ $("results").innerHTML=""; $("steps").innerHTML=""; return; }
-  $("steps").innerHTML=`<div class="steps">
+  /* Waze warns about police on the road; nobody needs that on foot. */
+  $("steps").innerHTML=DATA.walking?"":`<div class="steps">
     <b>1.</b> Пусни Waze, за да вика за полиция, и се върни тук.
     <a href="https://waze.com/ul" target="_blank" rel="noopener">Отвори Waze ↗</a>
     <p><b>2.</b> После натисни „Карай по този“ отдолу — Google Maps тръгва последен и остава отпред, а Waze предупреждава отзад.</p>
@@ -506,23 +524,29 @@ function render(){
   $("results").innerHTML=list.map((c,i)=>{
     /* The small-road rows are timed by another router without traffic, so
        "+40 мин" against the fastest would compare two different clocks. */
+    const longer=DATA.walking?c.minutesLongerThanShortest:c.minutesSlowerThanFastest;
     const delta=c.smallRoads
       ? '<span class="rough">малки пътища</span>'
-      : c.minutesSlowerThanFastest===0
-        ? '<span class="best">най-бърз</span>'
-        : `<span class="plus">+${c.minutesSlowerThanFastest} мин</span>`;
+      : longer===0
+        ? `<span class="best">${DATA.walking?"най-пряко":"най-бърз"}</span>`
+        : `<span class="plus">+${longer} мин</span>`;
+    /* Bends mean nothing on nine hundred metres; the climb is what the
+       walk costs. */
+    const middle=DATA.walking
+      ? (c.climbMetres===null?"":`<span>качване <b>${c.climbMetres}</b> м</span>`)
+      : `<span>завои <b>${c.curvinessDegPerKm}</b>°/км</span>`;
     return `<div class="res ${i===SEL?"sel":""}" data-i="${i}">
       <div class="rh">
         <h2><span class="sw" style="background:${c.color}"></span>${c.label}</h2>
         <span class="delta">${delta}</span>
       </div>
       <div class="facts">
-        <span><b>${fmt(c.minutes)}</b> ч</span>
+        <span><b>${DATA.walking?c.minutes+" мин":fmt(c.minutes)+" ч"}</b></span>
         <span><b>${c.km}</b> км</span>
-        <span>завои <b>${c.curvinessDegPerKm}</b>°/км</span>
+        ${middle}
         <span>слънце <b>${c.sunInEyesPercent}%</b></span>
       </div>
-      <a class="drive" href="${c.googleMapsUrl}" target="_blank" rel="noopener">Карай по този</a>
+      <a class="drive" href="${c.googleMapsUrl}" target="_blank" rel="noopener">${DATA.walking?"Върви по този":"Карай по този"}</a>
       ${housenumber?`<p style="margin:8px 0 0;font-size:12.5px;color:var(--muted)">Google ще търси „${DATA.to.query}“ с номера — картата тук знае само улицата.</p>`:""}
     </div>`;
   }).join("");
@@ -566,6 +590,21 @@ function drawMap(){
 }
 
 
+
+/* Walking is a different question, not driving slowed down: no stops on
+   the way, no small roads, and the climb instead of the bends. Switching
+   therefore throws the old answer away rather than recolouring it. */
+function setMode(mode){
+  if(MODE===mode) return;
+  MODE=mode;
+  $("modedrive").classList.toggle("on",mode==="drive");
+  $("modewalk").classList.toggle("on",mode==="walk");
+  $("via").closest(".field").style.display = mode==="walk" ? "none" : "";
+  DATA=null; $("results").innerHTML=""; $("steps").innerHTML="";
+  $("status").textContent=""; $("sourcenote").textContent="";
+  if(START&&DEST) run();
+}
+
 /* ---------- a trip described in the address ---------- */
 /**
  * Fill the form from the link, and go.
@@ -604,6 +643,7 @@ function readLink(){
   if(via){ VIA=via; $("via").value=via.name; syncField($("via")); }
   if(p.get("depart")) $("depart").value=p.get("depart");
   if(p.get("small")==="1"){ $("smallroads").checked=true; }
+  if(p.get("mode")==="walk") setMode("walk");
 
   check();
   /* With no start in the link the routes wait for the phone to answer
@@ -623,6 +663,8 @@ function readLink(){
      a trip too far for something this common. */
   $("here").addEventListener("click",locate);
   $("sayask").addEventListener("click",askClaudeForTrip);
+  $("modedrive").addEventListener("click",()=>setMode("drive"));
+  $("modewalk").addEventListener("click",()=>setMode("walk"));
   $("dest").addEventListener("keydown",e=>{ if(e.key==="Enter"&&DEST){ e.preventDefault(); run(); } });
   /* The sun depends on the hour, and so now does the traffic, so a new
      time means asking again rather than recomputing here. */

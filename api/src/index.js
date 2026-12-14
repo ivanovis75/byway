@@ -4,7 +4,7 @@
  */
 
 import { handleBody, failure, JSONRPC_INTERNAL_ERROR } from "./mcp.js";
-import { corridorsForPage } from "./tools.js";
+import { corridorsForPage, walksForPage } from "./tools.js";
 import { describePoint } from "./places.js";
 
 const CORS_HEADERS = {
@@ -48,7 +48,7 @@ export default {
       });
     }
 
-    if (request.method !== "POST" || !["/", "/mcp", "/corridors", "/where"].includes(pathname)) {
+    if (request.method !== "POST" || !["/", "/mcp", "/corridors", "/walks", "/where"].includes(pathname)) {
       return new Response("Not found", { status: 404, headers: CORS_HEADERS });
     }
 
@@ -64,6 +64,14 @@ export default {
     if (pathname === "/where") {
       try {
         return json(await describePoint([Number(body.lat), Number(body.lon)]));
+      } catch (error) {
+        return json({ error: error.message }, 400);
+      }
+    }
+
+    if (pathname === "/walks") {
+      try {
+        return json(await walksForPage(body, context));
       } catch (error) {
         return json({ error: error.message }, 400);
       }
